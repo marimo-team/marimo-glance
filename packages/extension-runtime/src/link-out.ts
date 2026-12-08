@@ -48,10 +48,7 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
 
   async function reconcile(): Promise<void> {
     // The page removed the pill, e.g. by re-rendering `body`.
-    if (pill && !pill.view.isConnected) {
-      hidePill();
-      claim = null;
-    }
+    if (pill && !pill.view.isConnected) reset();
 
     const sourceUrl = link.sourceUrl(new URL(window.location.href));
     if (sourceUrl === null) {

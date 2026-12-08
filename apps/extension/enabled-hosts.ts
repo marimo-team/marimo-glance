@@ -1,18 +1,18 @@
 import { browser } from "wxt/browser";
 import { type BuiltInSurface, isKnownOrigin, OPT_IN_ORIGINS } from "./hosts";
 import { serialized } from "./serialized";
+import { watchLocalStorage } from "./watch-local-storage";
 
 const STORAGE_KEY = "enabledHosts";
 
 /** The platforms a self-hosted instance can be, named after the surface whose host serves it. */
-export type Flavor = Extract<BuiltInSurface, "github" | "gitlab">;
-
-export const FLAVORS: readonly Flavor[] = ["github", "gitlab"];
-
-export const FLAVOR_LABELS: Record<Flavor, string> = {
+export const FLAVOR_LABELS = {
   github: "GitHub",
   gitlab: "GitLab",
-};
+} satisfies Partial<Record<BuiltInSurface, string>>;
+
+export type Flavor = keyof typeof FLAVOR_LABELS;
+export const FLAVORS = Object.keys(FLAVOR_LABELS) as readonly Flavor[];
 
 type EnabledHosts = Record<string, Flavor>;
 
@@ -64,11 +64,7 @@ export async function enabledOrigins(): Promise<string[]> {
 
 /** Report changes to the stored instances, from any extension context. */
 export function watchEnabledHosts(onChange: () => void): () => void {
-  const listener = (changes: Record<string, unknown>, area: string) => {
-    if (area === "local" && STORAGE_KEY in changes) onChange();
-  };
-  browser.storage.onChanged.addListener(listener);
-  return () => browser.storage.onChanged.removeListener(listener);
+  return watchLocalStorage([STORAGE_KEY], onChange);
 }
 
 /**

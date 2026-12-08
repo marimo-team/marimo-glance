@@ -1,4 +1,4 @@
-import { ISSUES_URL, PRIVACY_URL, REPO_URL } from "./links";
+import { ExternalLink, ISSUES_URL, PRIVACY_URL, REPO_URL } from "./links";
 import SiteStatus from "./SiteStatus";
 import { useSiteSupport } from "./useSiteSupport";
 
@@ -22,22 +22,14 @@ export default function App() {
       </div>
       <footer className="mt-3 border-t pt-3">
         <nav className="flex gap-3.5">
-          <FooterLink href={REPO_URL}>Source code</FooterLink>
-          <FooterLink href={ISSUES_URL}>Report an issue</FooterLink>
-          <FooterLink href={PRIVACY_URL}>Privacy</FooterLink>
+          <ExternalLink href={REPO_URL}>Source code</ExternalLink>
+          <ExternalLink href={ISSUES_URL}>Report an issue</ExternalLink>
+          <ExternalLink href={PRIVACY_URL}>Privacy</ExternalLink>
         </nav>
         <p className="mt-2 text-xs text-muted-foreground">
           Runs in your browser. Nothing leaves it unless you open a notebook in molab.
         </p>
       </footer>
     </div>
-  );
-}
-
-function FooterLink({ href, children }: { href: string; children: string }) {
-  return (
-    <a className="text-primary hover:underline" href={href} target="_blank" rel="noreferrer">
-      {children}
-    </a>
   );
 }

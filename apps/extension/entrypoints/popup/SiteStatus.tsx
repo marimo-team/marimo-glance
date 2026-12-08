@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/select";
 import { type Flavor, FLAVOR_LABELS, FLAVORS } from "@/enabled-hosts";
 import type { Surface } from "@/hosts";
+import { cn } from "@/lib/utils";
 import {
   disableKnownSite,
   disableSelfHosted,
@@ -17,7 +18,7 @@ import {
   enableSelfHosted,
 } from "./enable-host";
 import LinkOutRestore from "./LinkOutRestore";
-import { ISSUES_URL } from "./links";
+import { ExternalLink, ISSUES_URL } from "./links";
 import type { SiteSupport } from "./site-support";
 
 const RUNS_MARIMO = "Runs marimo notebooks inline.";
@@ -25,11 +26,11 @@ const OPENS_JUPYTER = "Opens Jupyter notebooks in molab.";
 
 const SITES: Record<Surface, { label: string; description: string }> = {
   github: {
-    label: "GitHub",
+    label: FLAVOR_LABELS.github,
     description: "Runs marimo notebooks inline, and opens Jupyter notebooks in molab.",
   },
   gist: { label: "GitHub Gists", description: RUNS_MARIMO },
-  gitlab: { label: "GitLab", description: RUNS_MARIMO },
+  gitlab: { label: FLAVOR_LABELS.gitlab, description: RUNS_MARIMO },
   colab: { label: "Google Colab", description: OPENS_JUPYTER },
 };
 
@@ -155,19 +156,17 @@ function SiteCard({
   const Icon = active ? CircleCheck : CircleSlash;
   return (
     <div
-      className={
-        active
-          ? "flex flex-col gap-1.5 rounded-lg border border-primary/30 bg-primary/8 px-3 py-2"
-          : "flex flex-col gap-1.5 rounded-lg border px-3 py-2"
-      }
+      className={cn(
+        "flex flex-col gap-1.5 rounded-lg border px-3 py-2",
+        active && "border-primary/30 bg-primary/8",
+      )}
     >
       <div className="flex items-center gap-2">
         <Icon
-          className={
-            active
-              ? "mt-0.5 size-4 shrink-0 self-start text-primary"
-              : "mt-0.5 size-4 shrink-0 self-start text-muted-foreground"
-          }
+          className={cn(
+            "mt-0.5 size-4 shrink-0 self-start",
+            active ? "text-primary" : "text-muted-foreground",
+          )}
           aria-hidden
         />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -208,9 +207,10 @@ function DisableButton({
 
 function EnableForm({ origin, onChange }: { origin: string; onChange: () => void }) {
   const [flavor, setFlavor] = useState<Flavor>("gitlab");
+  const hostname = new URL(origin).hostname;
 
   return (
-    <SiteCard active={false} site={new URL(origin).hostname}>
+    <SiteCard active={false} site={hostname}>
       <div className="flex items-center gap-2">
         <Select value={flavor} onValueChange={(next) => setFlavor(next as Flavor)}>
           <SelectTrigger className="h-8 flex-1" aria-label="Platform">
@@ -227,7 +227,7 @@ function EnableForm({ origin, onChange }: { origin: string; onChange: () => void
         <Button
           size="sm"
           className="h-8"
-          aria-label={`Enable on ${new URL(origin).hostname}`}
+          aria-label={`Enable on ${hostname}`}
           onClick={() => settle(enableSelfHosted(origin, flavor), "enable", onChange)}
         >
           Enable
@@ -235,14 +235,7 @@ function EnableForm({ origin, onChange }: { origin: string; onChange: () => void
       </div>
       <p className="text-xs text-muted-foreground">
         Self-hosted GitHub or GitLab only.{" "}
-        <a
-          className="text-primary hover:underline"
-          href={ISSUES_URL}
-          target="_blank"
-          rel="noreferrer"
-        >
-          Request another
-        </a>
+        <ExternalLink href={ISSUES_URL}>Request another</ExternalLink>
       </p>
     </SiteCard>
   );

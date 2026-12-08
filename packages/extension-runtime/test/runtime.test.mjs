@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createRuntime } from "../dist/index.js";
-import { installDom, makeHost, seedCodePage } from "./dom.mjs";
+import { installDom, makeHost, NOTEBOOK_SOURCE, seedCodePage } from "./dom.mjs";
 
 function iframes() {
   return globalThis.document.querySelectorAll("iframe");
@@ -178,15 +178,12 @@ test("stop() removes the switcher and the notebook", async () => {
 test("an in-flight sync after stop() does not inject", async () => {
   installDom();
   seedCodePage();
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
   const runtime = createRuntime(
     makeHost({
       getSource: async () => {
         await gate;
-        return "import marimo\n\napp = marimo.App()\n";
+        return NOTEBOOK_SOURCE;
       },
     }),
   );
@@ -209,7 +206,7 @@ test("overlapping syncs across a navigation inject once without a reboot", async
     makeHost({
       getSource: async () => {
         calls += 1;
-        return "import marimo\n\napp = marimo.App()\n";
+        return NOTEBOOK_SOURCE;
       },
     }),
   );
@@ -231,17 +228,14 @@ test("same-page ticks during the fetch are skipped, and it injects once", async 
   seedCodePage();
   globalThis.sessionStorage.setItem("mv-view", "notebook");
 
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
   let calls = 0;
   const runtime = createRuntime(
     makeHost({
       getSource: async () => {
         calls += 1;
         await gate;
-        return "import marimo\n\napp = marimo.App()\n";
+        return NOTEBOOK_SOURCE;
       },
     }),
   );
@@ -272,7 +266,7 @@ test("a fetch from before leaving and returning cannot void the fresh one", asyn
   dom.reconfigure({ url: "https://github.com/o/r/blob/main/a.py" });
   const fresh = runtime.syncNow();
   fetches[0](null); // the stale fetch fails
-  fetches[1]("import marimo\n\napp = marimo.App()\n");
+  fetches[1](NOTEBOOK_SOURCE);
   await Promise.all([stale, fresh]);
 
   assert.equal(iframes().length, 1, "the fresh fetch still mounts the notebook");
@@ -284,17 +278,14 @@ test("a navigation during the fetch that the observer never reports is still han
   seedCodePage();
   globalThis.sessionStorage.setItem("mv-view", "notebook");
 
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
   const fetched = [];
   const runtime = createRuntime(
     makeHost({
       getSource: async (url) => {
         fetched.push(url.pathname);
         if (fetched.length === 1) await gate;
-        return "import marimo\n\napp = marimo.App()\n";
+        return NOTEBOOK_SOURCE;
       },
     }),
   );
@@ -317,7 +308,7 @@ test("a transient fetch failure is retried on a later tick", async () => {
   let call = 0;
   const runtime = createRuntime(
     makeHost({
-      getSource: async () => (call++ === 0 ? null : "import marimo\n\napp = marimo.App()\n"),
+      getSource: async () => (call++ === 0 ? null : NOTEBOOK_SOURCE),
     }),
   );
 

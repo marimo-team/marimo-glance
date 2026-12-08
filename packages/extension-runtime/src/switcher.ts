@@ -1,10 +1,9 @@
 import type { View } from "@marimo/notebook-core";
 import { className, EXT_CSS_CLASS_PREFIX } from "@marimo/notebook-core";
-import { injectStyles, mountFloatingRoot } from "./floating.js";
+import { mountFloatingRoot } from "./floating.js";
 import type { NotebookView } from "./notebook-view.js";
 
 const VIEW_STORAGE_KEY = "mv-view";
-const STYLE_ELEMENT_ID = `${EXT_CSS_CLASS_PREFIX}-switcher-styles`;
 const DEFAULT_AUTO_COLLAPSE_MS = 4000;
 
 type Mode = "prompt" | "active" | "blocked";
@@ -35,12 +34,11 @@ export function savedView(): View {
  * view. On a CSP block it falls back to the original code and says so.
  */
 export function installSwitcher(options: SwitcherOptions): Switcher {
-  injectStyles(STYLE_ELEMENT_ID, SWITCHER_CSS);
-  const root = mountFloatingRoot("switcher");
+  const root = mountFloatingRoot("switcher", SWITCHER_CSS);
 
   const button = document.createElement("button");
   button.type = "button";
-  button.className = className("switcher__button");
+  button.className = className(["pill", "switcher__button"]);
 
   const labelText = document.createElement("span");
   labelText.className = className("switcher__label");
@@ -137,12 +135,8 @@ export function installSwitcher(options: SwitcherOptions): Switcher {
 const SWITCHER_CSS = `
 .${EXT_CSS_CLASS_PREFIX}-switcher__button {
 	cursor: pointer;
-	border: 1px solid rgba(0, 0, 0, 0.15);
-	border-radius: 999px;
 	padding: 8px 14px;
-	background: #1a7f64;
 	color: #fff;
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 .${EXT_CSS_CLASS_PREFIX}-switcher__hint {
 	max-width: 260px;

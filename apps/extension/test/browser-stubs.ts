@@ -37,3 +37,27 @@ export function permissionEvents(): {
     removed: (permissions) => listeners.removed.forEach((listener) => listener(permissions)),
   };
 }
+
+type RegisteredScript = Awaited<
+  ReturnType<typeof fakeBrowser.scripting.getRegisteredContentScripts>
+>[number];
+
+/** Track registrations across calls to the fake browser's scripting API. */
+export function stubScriptRegistry(initial: RegisteredScript[] = []) {
+  let scripts = initial;
+  vi.spyOn(fakeBrowser.scripting, "getRegisteredContentScripts").mockImplementation(
+    async () => scripts,
+  );
+  vi.spyOn(fakeBrowser.scripting, "unregisterContentScripts").mockImplementation(
+    async ({ ids = [] } = {}) => {
+      scripts = scripts.filter((script) => !ids.includes(script.id));
+    },
+  );
+  vi.spyOn(fakeBrowser.scripting, "registerContentScripts").mockImplementation(async (added) => {
+    scripts.push(...added);
+  });
+  return {
+    matches: () => scripts.flatMap((script) => script.matches ?? []),
+    ids: () => scripts.map((script) => script.id),
+  };
+}

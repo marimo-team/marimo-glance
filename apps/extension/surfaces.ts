@@ -2,7 +2,7 @@ import { colabNotebookLink } from "@marimo/host-colab";
 import { githubHost, githubNotebookLink } from "@marimo/host-github";
 import { gitlabHost } from "@marimo/host-gitlab";
 import type { Host, NotebookLink } from "@marimo/notebook-core";
-import { type Flavor, storedFlavor } from "./enabled-hosts";
+import { storedFlavor } from "./enabled-hosts";
 import { builtInSite, optInSite, type Surface } from "./hosts";
 
 /** What runs on a page: a host renders marimo notebooks, a link offers Jupyter ones to molab. */
@@ -10,18 +10,12 @@ type SurfaceConfig = { host: Host; link?: NotebookLink } | { host?: undefined; l
 
 // Typed by `Surface`, so a site added to hosts.ts without an entry here is a
 // type error rather than a page that silently does nothing.
-const KNOWN_SURFACES: Record<Surface, SurfaceConfig> = {
+const KNOWN_SURFACES = {
   github: { host: githubHost, link: githubNotebookLink },
   gist: { host: githubHost },
   gitlab: { host: gitlabHost },
   colab: { link: colabNotebookLink },
-};
-
-// No links: molab cannot fetch from a self-hosted instance.
-const SELF_HOSTED: Record<Flavor, SurfaceConfig> = {
-  github: { host: githubHost },
-  gitlab: { host: gitlabHost },
-};
+} satisfies Record<Surface, SurfaceConfig>;
 
 /**
  * What to run on this page, and the surface that names it in provenance refs.
@@ -34,5 +28,6 @@ export async function resolvePage(
   if (known) return { surface: known, config: KNOWN_SURFACES[known] };
 
   const flavor = await storedFlavor(url.origin);
-  return flavor ? { surface: flavor, config: SELF_HOSTED[flavor] } : null;
+  // Only the host applies: molab cannot fetch from a self-hosted instance.
+  return flavor ? { surface: flavor, config: { host: KNOWN_SURFACES[flavor].host } } : null;
 }

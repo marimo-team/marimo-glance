@@ -1,35 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { syncRegistrations } from "@/registrations";
-import { grantOrigins } from "./browser-stubs";
+import { grantOrigins, stubScriptRegistry } from "./browser-stubs";
 
 const COLAB = "https://colab.research.google.com/*";
 
-let registered: { id: string; matches?: string[] }[];
+let registry: ReturnType<typeof stubScriptRegistry>;
 let execute: MockInstance<typeof fakeBrowser.scripting.executeScript>;
 
 beforeEach(() => {
   fakeBrowser.reset();
   vi.restoreAllMocks();
-  registered = [{ id: "enabled:https://stale.example/*" }, { id: "someone-else" }];
-  vi.spyOn(fakeBrowser.scripting, "getRegisteredContentScripts").mockImplementation(
-    async () => registered as never,
-  );
-  vi.spyOn(fakeBrowser.scripting, "unregisterContentScripts").mockImplementation(
-    async ({ ids = [] } = {}) => {
-      registered = registered.filter((script) => !ids.includes(script.id));
-    },
-  );
-  vi.spyOn(fakeBrowser.scripting, "registerContentScripts").mockImplementation(async (scripts) => {
-    registered.push(...scripts);
-  });
+  registry = stubScriptRegistry([
+    { id: "enabled:https://stale.example/*" },
+    { id: "someone-else" },
+  ]);
   vi.spyOn(fakeBrowser.tabs, "query").mockResolvedValue([]);
   execute = vi.spyOn(fakeBrowser.scripting, "executeScript").mockResolvedValue([]);
 });
 
 const injectedTabs = () => execute.mock.calls.map(([injection]) => injection.target.tabId);
-
-const registeredMatches = () => registered.flatMap((script) => script.matches ?? []);
 
 describe("syncRegistrations", () => {
   it("registers granted self-hosted instances and opt-in sites, replacing its own old entries", async () => {
@@ -38,12 +28,12 @@ describe("syncRegistrations", () => {
 
     await syncRegistrations();
 
-    expect(registeredMatches().sort()).toEqual([
+    expect(registry.matches().sort()).toEqual([
       "https://colab.research.google.com/*",
       "https://git.example.com/*",
     ]);
-    expect(registered.map((script) => script.id)).toContain("someone-else");
-    expect(registered.map((script) => script.id)).not.toContain("enabled:https://stale.example/*");
+    expect(registry.ids()).toContain("someone-else");
+    expect(registry.ids()).not.toContain("enabled:https://stale.example/*");
   });
 
   it("leaves out opt-in sites the user has not granted", async () => {
@@ -51,7 +41,7 @@ describe("syncRegistrations", () => {
 
     await syncRegistrations();
 
-    expect(registeredMatches()).toEqual([]);
+    expect(registry.matches()).toEqual([]);
   });
 
   it("never registers a known site stored as a self-hosted instance", async () => {
@@ -65,7 +55,7 @@ describe("syncRegistrations", () => {
 
     await syncRegistrations();
 
-    expect(registeredMatches()).toEqual(["https://colab.research.google.com/*"]);
+    expect(registry.matches()).toEqual(["https://colab.research.google.com/*"]);
   });
 
   it("drops a self-hosted instance whose permission was revoked", async () => {
@@ -74,7 +64,7 @@ describe("syncRegistrations", () => {
 
     await syncRegistrations();
 
-    expect(registeredMatches()).toEqual([]);
+    expect(registry.matches()).toEqual([]);
   });
 });
 
@@ -119,7 +109,7 @@ describe("syncRegistrations updates", () => {
 
     expect(unregister).not.toHaveBeenCalled();
     expect(register).not.toHaveBeenCalled();
-    expect(registeredMatches()).toEqual([COLAB]);
+    expect(registry.matches()).toEqual([COLAB]);
   });
 });
 

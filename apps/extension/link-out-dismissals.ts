@@ -1,5 +1,6 @@
 import type { DismissalStore } from "@marimo/extension-runtime";
 import { browser } from "wxt/browser";
+import { watchLocalStorage } from "./watch-local-storage";
 
 const NOTEBOOKS_KEY = "dismissedNotebooks";
 const SITES_KEY = "dismissedSites";
@@ -44,11 +45,7 @@ export const linkOutDismissals: LinkOutDismissals = {
   },
 
   subscribe(onChange) {
-    const listener = (changes: Record<string, unknown>, area: string) => {
-      if (area === "local" && (NOTEBOOKS_KEY in changes || SITES_KEY in changes)) onChange();
-    };
-    browser.storage.onChanged.addListener(listener);
-    return () => browser.storage.onChanged.removeListener(listener);
+    return watchLocalStorage([NOTEBOOKS_KEY, SITES_KEY], onChange);
   },
 
   async isSiteDismissed(site) {

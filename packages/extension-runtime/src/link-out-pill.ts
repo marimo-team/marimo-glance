@@ -1,7 +1,6 @@
 import { className, EXT_CSS_CLASS_PREFIX } from "@marimo/notebook-core";
-import { injectStyles, mountFloatingRoot } from "./floating.js";
+import { mountFloatingRoot } from "./floating.js";
 
-const STYLE_ELEMENT_ID = `${EXT_CSS_CLASS_PREFIX}-link-out-styles`;
 const MENU_ID = `${EXT_CSS_CLASS_PREFIX}-link-out-menu`;
 
 export interface LinkOutPill {
@@ -24,8 +23,7 @@ export interface LinkOutPillOptions {
  * DOM, so they come next in tab order, and are drawn above it by CSS.
  */
 export function mountLinkOutPill(options: LinkOutPillOptions): LinkOutPill {
-  injectStyles(STYLE_ELEMENT_ID, LINK_OUT_CSS);
-  const root = mountFloatingRoot("link-out");
+  const root = mountFloatingRoot("link-out", LINK_OUT_CSS);
 
   const link = document.createElement("a");
   link.className = className("link-out__link");
@@ -40,34 +38,32 @@ export function mountLinkOutPill(options: LinkOutPillOptions): LinkOutPill {
   toggle.textContent = "×";
   toggle.setAttribute("aria-label", "Hide the molab button");
   toggle.setAttribute("aria-controls", MENU_ID);
-  toggle.setAttribute("aria-expanded", "false");
 
   const pill = document.createElement("div");
-  pill.className = className("link-out__pill");
+  pill.className = className(["pill", "link-out__pill"]);
   pill.append(link, toggle);
 
   const hideNotebook = menuItem("Hide for this notebook", options.onHideNotebook);
   const menu = document.createElement("div");
   menu.id = MENU_ID;
   menu.className = className("link-out__menu");
-  menu.hidden = true;
   menu.append(hideNotebook, menuItem(`Hide on all of ${options.site}`, options.onHideSite));
 
   root.append(pill, menu);
 
-  let open = false;
-  function setOpen(next: boolean): void {
-    open = next;
+  function setOpen(open: boolean): void {
     menu.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
   }
 
+  setOpen(false);
+
   toggle.addEventListener("click", () => {
-    setOpen(!open);
-    if (open) hideNotebook.focus();
+    setOpen(Boolean(menu.hidden));
+    if (!menu.hidden) hideNotebook.focus();
   });
   root.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !open) return;
+    if (event.key !== "Escape" || menu.hidden) return;
     setOpen(false);
     toggle.focus();
   });
@@ -103,11 +99,7 @@ const LINK_OUT_CSS = `
 .${EXT_CSS_CLASS_PREFIX}-link-out__pill {
 	display: flex;
 	align-items: stretch;
-	border: 1px solid rgba(0, 0, 0, 0.15);
-	border-radius: 999px;
 	overflow: hidden;
-	background: #1a7f64;
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 .${EXT_CSS_CLASS_PREFIX}-link-out__link {
 	padding: 8px 6px 8px 14px;
