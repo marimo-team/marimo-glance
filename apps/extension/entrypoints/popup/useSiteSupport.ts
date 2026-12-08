@@ -14,9 +14,14 @@ export function useSiteSupport(): {
 
   const refresh = useCallback(() => {
     const request = ++latestRequest.current;
-    void readActiveTabSupport().then((result) => {
-      if (request === latestRequest.current) setSupport(result);
-    });
+    void readActiveTabSupport()
+      .catch((error: unknown): SiteSupport => {
+        console.error("[marimo-glance] failed to read the active tab's site", error);
+        return { kind: "unsupported", origin: null };
+      })
+      .then((result) => {
+        if (request === latestRequest.current) setSupport(result);
+      });
   }, []);
 
   useEffect(() => {

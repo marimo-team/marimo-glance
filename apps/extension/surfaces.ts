@@ -6,9 +6,7 @@ import { type Flavor, storedFlavor } from "./enabled-hosts";
 import { builtInSite, optInSite, type Surface } from "./hosts";
 
 /** What runs on a page: a host renders marimo notebooks, a link offers Jupyter ones to molab. */
-export type SurfaceConfig =
-  | { host: Host; link?: NotebookLink }
-  | { host?: undefined; link: NotebookLink };
+type SurfaceConfig = { host: Host; link?: NotebookLink } | { host?: undefined; link: NotebookLink };
 
 // Typed by `Surface`, so a site added to hosts.ts without an entry here is a
 // type error rather than a page that silently does nothing.

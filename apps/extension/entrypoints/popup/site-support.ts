@@ -1,5 +1,5 @@
 import { browser } from "wxt/browser";
-import { originPattern, readEnabledOrigins } from "@/enabled-hosts";
+import { isGranted, storedFlavor } from "@/enabled-hosts";
 import { type BuiltInSurface, builtInSite, type OptInSurface, optInSite } from "@/hosts";
 
 export type SiteSupport =
@@ -33,12 +33,11 @@ export async function readActiveTabSupport(): Promise<SiteSupport> {
 
   const optIn = optInSite(url);
   if (optIn) {
-    const enabled = await browser.permissions.contains({ origins: [originPattern(url.origin)] });
+    const enabled = await isGranted(url.origin);
     return { kind: "opt-in", surface: optIn, origin: url.origin, enabled };
   }
 
-  const { selfHosted } = await readEnabledOrigins();
-  if (url.origin in selfHosted) {
+  if ((await storedFlavor(url.origin)) && (await isGranted(url.origin))) {
     return { kind: "self-hosted", origin: url.origin };
   }
 

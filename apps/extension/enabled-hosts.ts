@@ -1,5 +1,6 @@
 import { browser } from "wxt/browser";
 import { type BuiltInSurface, isKnownOrigin, OPT_IN_ORIGINS } from "./hosts";
+import { serialized } from "./serialized";
 
 const STORAGE_KEY = "enabledHosts";
 
@@ -20,40 +21,47 @@ export function originPattern(origin: string): string {
   return `${origin}/*`;
 }
 
-async function readStored(): Promise<EnabledHosts> {
-  const stored = await browser.storage.local.get(STORAGE_KEY);
-  return (stored[STORAGE_KEY] as EnabledHosts | undefined) ?? {};
+function isFlavor(value: unknown): value is Flavor {
+  return FLAVORS.includes(value as Flavor);
 }
 
-async function isGranted(origin: string): Promise<boolean> {
+/** Whether `value` is exactly an origin, the only shape a stored key may take. */
+function isOrigin(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    return new URL(value).origin === value;
+  } catch {
+    return false;
+  }
+}
+
+/** The stored instances, dropping any entry not in the stored shape. */
+async function readStored(): Promise<EnabledHosts> {
+  const stored: unknown = (await browser.storage.local.get(STORAGE_KEY))[STORAGE_KEY];
+  if (typeof stored !== "object" || stored === null) return {};
+  return Object.fromEntries(
+    Object.entries(stored).filter(
+      (entry): entry is [string, Flavor] => isOrigin(entry[0]) && isFlavor(entry[1]),
+    ),
+  );
+}
+
+export async function isGranted(origin: string): Promise<boolean> {
   return browser.permissions.contains({ origins: [originPattern(origin)] });
 }
 
 /**
- * The origins enabled beyond the built-in sites: self-hosted instances with
- * their flavor, and opt-in sites. The permission is the trust, so a stored
- * entry without one is ignored. A known origin is never self-hosted: a second
- * registration would start two runtimes on one page.
- *
- * Read-only on purpose: an entry may be waiting on the permission prompt.
+ * The origins enabled beyond the built-in sites: granted self-hosted instances
+ * and opt-in sites. The permission is the trust, so a stored entry without one
+ * is ignored, but kept, since its permission prompt may still be open. A known
+ * origin is never self-hosted: a second registration would start two runtimes
+ * on one page.
  */
-export async function readEnabledOrigins(): Promise<{
-  selfHosted: EnabledHosts;
-  optIn: string[];
-}> {
-  const stored = await readStored();
-  const candidates = [
-    ...Object.keys(stored).filter((origin) => !isKnownOrigin(origin)),
-    ...OPT_IN_ORIGINS,
-  ];
+export async function enabledOrigins(): Promise<string[]> {
+  const selfHosted = Object.keys(await readStored()).filter((origin) => !isKnownOrigin(origin));
+  const candidates = [...selfHosted, ...OPT_IN_ORIGINS];
   const grants = await Promise.all(candidates.map(isGranted));
-  const granted = new Set(candidates.filter((_, index) => grants[index]));
-
-  const selfHosted: EnabledHosts = {};
-  for (const [origin, flavor] of Object.entries(stored)) {
-    if (granted.has(origin) && !isKnownOrigin(origin)) selfHosted[origin] = flavor;
-  }
-  return { selfHosted, optIn: OPT_IN_ORIGINS.filter((origin) => granted.has(origin)) };
+  return candidates.filter((_, index) => grants[index]);
 }
 
 /** Report changes to the stored instances, from any extension context. Returns the unsubscribe. */
@@ -75,22 +83,22 @@ export async function storedFlavor(origin: string): Promise<Flavor | null> {
 }
 
 /** A change to the stored instances, sent from the popup for the background script to apply. */
-export type EnabledHostChange =
+type EnabledHostChange =
   | { type: "save-enabled-host"; origin: string; flavor: Flavor }
   | { type: "forget-enabled-host"; origin: string };
 
 function isEnabledHostChange(message: unknown): message is EnabledHostChange {
   if (typeof message !== "object" || message === null) return false;
   const { type, origin, flavor } = message as Record<string, unknown>;
-  if (typeof origin !== "string") return false;
+  if (!isOrigin(origin)) return false;
   if (type === "forget-enabled-host") return true;
-  return type === "save-enabled-host" && FLAVORS.includes(flavor as Flavor);
+  return type === "save-enabled-host" && isFlavor(flavor);
 }
 
 /**
  * Ask the background script to apply a change. Sent rather than written here
- * because the permission prompt can close the popup between a read and its
- * write, and so the background script is the only writer.
+ * because the browser's permission prompt can close the popup between a read
+ * and its write, so the background script is the only writer.
  */
 export async function sendEnabledHostChange(change: EnabledHostChange): Promise<void> {
   try {
@@ -114,19 +122,15 @@ export function applyEnabledHostChanges(): void {
   });
 }
 
-// Writes read the stored map first, so they run one at a time.
-let writes: Promise<void> = Promise.resolve();
-
-/** Apply `change`, which returns its input untouched when there is nothing to write. */
-function updateStored(change: (hosts: EnabledHosts) => EnabledHosts): Promise<void> {
-  const run = writes.then(async () => {
-    const stored = await readStored();
-    const next = change(stored);
-    if (next !== stored) await browser.storage.local.set({ [STORAGE_KEY]: next });
-  });
-  writes = run.catch(() => {});
-  return run;
-}
+/**
+ * Apply `change`, which returns its input untouched when there is nothing to
+ * write. Serialized because each write reads the stored map first.
+ */
+const updateStored = serialized(async (change: (hosts: EnabledHosts) => EnabledHosts) => {
+  const stored = await readStored();
+  const next = change(stored);
+  if (next !== stored) await browser.storage.local.set({ [STORAGE_KEY]: next });
+});
 
 function saveEnabledHost(origin: string, flavor: Flavor): Promise<void> {
   return updateStored((hosts) => ({ ...hosts, [origin]: flavor }));

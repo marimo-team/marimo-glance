@@ -10,7 +10,12 @@ import {
 } from "@/components/ui/select";
 import { type Flavor, FLAVOR_LABELS, FLAVORS } from "@/enabled-hosts";
 import type { Surface } from "@/hosts";
-import { disableOrigin, enableKnownSite, enableSelfHosted } from "./enable-host";
+import {
+  disableKnownSite,
+  disableSelfHosted,
+  enableKnownSite,
+  enableSelfHosted,
+} from "./enable-host";
 import LinkOutRestore from "./LinkOutRestore";
 import { ISSUES_URL } from "./links";
 import type { SiteSupport } from "./site-support";
@@ -56,7 +61,7 @@ export default function SiteStatus({
           active={support.enabled}
           action={
             support.enabled ? (
-              <DisableButton origin={origin} onChange={onChange} />
+              <DisableButton origin={origin} disable={disableKnownSite} onChange={onChange} />
             ) : (
               <Button
                 size="xs"
@@ -77,7 +82,13 @@ export default function SiteStatus({
           active
           site={new URL(support.origin).hostname}
           description={RUNS_MARIMO}
-          action={<DisableButton origin={support.origin} onChange={onChange} />}
+          action={
+            <DisableButton
+              origin={support.origin}
+              disable={disableSelfHosted}
+              onChange={onChange}
+            />
+          }
         />
       );
 
@@ -173,14 +184,22 @@ function SiteCard({
   );
 }
 
-function DisableButton({ origin, onChange }: { origin: string; onChange: () => void }) {
+function DisableButton({
+  origin,
+  disable,
+  onChange,
+}: {
+  origin: string;
+  disable: (origin: string) => Promise<void>;
+  onChange: () => void;
+}) {
   return (
     <Button
       variant="ghost"
       size="xs"
       className="-mr-1 px-1.5"
       aria-label={`Disable on ${new URL(origin).hostname}`}
-      onClick={() => settle(disableOrigin(origin), "disable", onChange)}
+      onClick={() => settle(disable(origin), "disable", onChange)}
     >
       Disable
     </Button>

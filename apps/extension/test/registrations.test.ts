@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { syncRegistrations } from "@/registrations";
 import { grantOrigins } from "./browser-stubs";
@@ -138,5 +138,71 @@ describe("syncRegistrations ordering", () => {
     await Promise.all([syncRegistrations(), syncRegistrations(), syncRegistrations()]);
 
     expect(inFlight).toEqual([1, 1, 1]);
+  });
+});
+
+describe("syncRegistrations on Firefox MV2", () => {
+  const GITLAB = "https://git.example.com/*";
+  let live: Set<string>;
+  let unregistered: string[];
+  let injected: number[];
+  let scripting: typeof fakeBrowser.scripting;
+
+  beforeEach(() => {
+    live = new Set();
+    unregistered = [];
+    injected = [];
+    // The Firefox build has no `scripting`, so the MV2 APIs are used instead.
+    scripting = fakeBrowser.scripting;
+    Reflect.deleteProperty(fakeBrowser, "scripting");
+    Object.assign(fakeBrowser, {
+      contentScripts: {
+        register: async ({ matches: [pattern] }: { matches: string[] }) => {
+          live.add(pattern);
+          return {
+            unregister: async () => {
+              live.delete(pattern);
+              unregistered.push(pattern);
+            },
+          };
+        },
+      },
+    });
+    Object.assign(fakeBrowser.tabs, {
+      executeScript: async (tabId: number) => {
+        injected.push(tabId);
+        return [];
+      },
+    });
+  });
+
+  afterEach(async () => {
+    // Registrations are tracked for the background page's lifetime; start each test clean.
+    grantOrigins();
+    await syncRegistrations();
+    Object.assign(fakeBrowser, { scripting });
+  });
+
+  it("registers enabled origins and starts them in open tabs once", async () => {
+    vi.spyOn(fakeBrowser.tabs, "query").mockResolvedValue([{ id: 5 }] as never);
+    grantOrigins(COLAB);
+
+    await syncRegistrations();
+    await syncRegistrations();
+
+    expect([...live]).toEqual([COLAB]);
+    expect(injected).toEqual([5]);
+  });
+
+  it("unregisters only what is no longer enabled", async () => {
+    await fakeBrowser.storage.local.set({ enabledHosts: { "https://git.example.com": "gitlab" } });
+    grantOrigins(COLAB, GITLAB);
+    await syncRegistrations();
+
+    grantOrigins(COLAB);
+    await syncRegistrations();
+
+    expect([...live]).toEqual([COLAB]);
+    expect(unregistered).toEqual([GITLAB]);
   });
 });

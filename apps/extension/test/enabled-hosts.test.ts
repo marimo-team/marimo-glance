@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import {
   applyEnabledHostChanges,
+  enabledOrigins,
   forgetEnabledHostsFor,
-  readEnabledOrigins,
   sendEnabledHostChange,
 } from "@/enabled-hosts";
 import { grantOrigins } from "./browser-stubs";
@@ -14,14 +14,35 @@ beforeEach(() => {
   grantOrigins();
 });
 
-describe("readEnabledOrigins", () => {
+describe("enabledOrigins", () => {
   it("ignores an instance without a grant but keeps it, since its prompt may be open", async () => {
     await fakeBrowser.storage.local.set({ enabledHosts: { "https://git.example.com": "gitlab" } });
 
-    expect((await readEnabledOrigins()).selfHosted).toEqual({});
+    expect(await enabledOrigins()).toEqual([]);
     expect(await fakeBrowser.storage.local.get("enabledHosts")).toEqual({
       enabledHosts: { "https://git.example.com": "gitlab" },
     });
+  });
+
+  it("skips malformed entries instead of failing on them", async () => {
+    await fakeBrowser.storage.local.set({
+      enabledHosts: {
+        "not an origin": "gitlab",
+        "https://git.example.com/path": "gitlab",
+        "https://old.example": "bitbucket",
+        "https://git.example.com": "github",
+      },
+    });
+    grantOrigins("https://git.example.com/*", "https://old.example/*");
+
+    expect(await enabledOrigins()).toEqual(["https://git.example.com"]);
+  });
+
+  it("ignores a stored value that is not a map", async () => {
+    await fakeBrowser.storage.local.set({ enabledHosts: ["https://git.example.com"] });
+    grantOrigins("https://git.example.com/*");
+
+    expect(await enabledOrigins()).toEqual([]);
   });
 });
 
@@ -78,6 +99,11 @@ describe("enabled-host changes", () => {
       type: "save-enabled-host",
       origin: "https://git.example.com",
       flavor: "bitbucket",
+    });
+    await fakeBrowser.runtime.sendMessage({
+      type: "save-enabled-host",
+      origin: "git.example.com",
+      flavor: "gitlab",
     });
 
     expect(await stored()).toBeUndefined();

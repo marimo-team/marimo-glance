@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 import { applyEnabledHostChanges } from "@/enabled-hosts";
-import { disableOrigin, enableKnownSite, enableSelfHosted } from "@/entrypoints/popup/enable-host";
+import {
+  disableKnownSite,
+  disableSelfHosted,
+  enableKnownSite,
+  enableSelfHosted,
+} from "@/entrypoints/popup/enable-host";
 import { grantOrigins } from "./browser-stubs";
 
 const SELF_HOSTED = "https://git.example.com";
@@ -56,14 +61,24 @@ describe("enableSelfHosted", () => {
   });
 });
 
-describe("disableOrigin", () => {
-  it("forgets the platform and drops the permission", async () => {
+describe("disabling", () => {
+  it("forgets a self-hosted instance's platform and drops the permission", async () => {
     await fakeBrowser.storage.local.set({ enabledHosts: { [SELF_HOSTED]: "github" } });
     const removed = vi.spyOn(fakeBrowser.permissions, "remove").mockResolvedValue(true);
 
-    await disableOrigin(SELF_HOSTED);
+    await disableSelfHosted(SELF_HOSTED);
 
     expect(removed).toHaveBeenCalledWith({ origins: [`${SELF_HOSTED}/*`] });
     expect(await stored()).toEqual({});
+  });
+
+  it("drops only the permission for a known site", async () => {
+    const removed = vi.spyOn(fakeBrowser.permissions, "remove").mockResolvedValue(true);
+    const send = vi.spyOn(fakeBrowser.runtime, "sendMessage");
+
+    await disableKnownSite("https://colab.research.google.com");
+
+    expect(removed).toHaveBeenCalledWith({ origins: ["https://colab.research.google.com/*"] });
+    expect(send).not.toHaveBeenCalled();
   });
 });

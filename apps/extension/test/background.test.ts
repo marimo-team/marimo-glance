@@ -40,6 +40,36 @@ describe("background", () => {
     await vi.waitFor(() => expect(registeredMatches()).toEqual([COLAB]));
   });
 
+  // The popup's two writes, the grant and the platform, can land in either order.
+  it("starts a self-hosted instance when its platform is saved before the grant", async () => {
+    grantOrigins();
+    background.main();
+    await fakeBrowser.runtime.sendMessage({
+      type: "save-enabled-host",
+      origin: SELF_HOSTED,
+      flavor: "gitlab",
+    });
+
+    grantOrigins(`${SELF_HOSTED}/*`);
+    events.added({ origins: [`${SELF_HOSTED}/*`] });
+
+    await vi.waitFor(() => expect(registeredMatches()).toEqual([`${SELF_HOSTED}/*`]));
+  });
+
+  it("starts a self-hosted instance when the grant lands before its platform", async () => {
+    grantOrigins(`${SELF_HOSTED}/*`);
+    background.main();
+    events.added({ origins: [`${SELF_HOSTED}/*`] });
+
+    await fakeBrowser.runtime.sendMessage({
+      type: "save-enabled-host",
+      origin: SELF_HOSTED,
+      flavor: "gitlab",
+    });
+
+    await vi.waitFor(() => expect(registeredMatches()).toEqual([`${SELF_HOSTED}/*`]));
+  });
+
   it("forgets a self-hosted instance whose permission is revoked, and unregisters it", async () => {
     await fakeBrowser.storage.local.set({ enabledHosts: { [SELF_HOSTED]: "gitlab" } });
     grantOrigins(`${SELF_HOSTED}/*`);

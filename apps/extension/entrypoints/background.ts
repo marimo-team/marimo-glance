@@ -4,9 +4,8 @@ import { syncRegistrations } from "@/registrations";
 
 /**
  * Keeps content-script registrations a function of two inputs, the granted
- * permissions and the stored instances, by re-syncing whenever either changes.
- * The popup only writes those inputs: the browser's permission prompt can close
- * it, and either may land first.
+ * permissions and the stored instances, by re-syncing whenever either changes,
+ * in whichever order they land.
  */
 export default defineBackground(() => {
   const sync = () => {
