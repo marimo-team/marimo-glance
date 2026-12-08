@@ -51,11 +51,9 @@ export async function isGranted(origin: string): Promise<boolean> {
 }
 
 /**
- * The origins enabled beyond the built-in sites: granted self-hosted instances
- * and opt-in sites. The permission is the trust, so a stored entry without one
- * is ignored, but kept, since its permission prompt may still be open. A known
- * origin is never self-hosted: a second registration would start two runtimes
- * on one page.
+ * Granted self-hosted and opt-in origins. An ungranted entry is kept, since its
+ * prompt may still be open; a known origin is never self-hosted, which would
+ * start two runtimes on one page.
  */
 export async function enabledOrigins(): Promise<string[]> {
   const selfHosted = Object.keys(await readStored()).filter((origin) => !isKnownOrigin(origin));
@@ -64,7 +62,7 @@ export async function enabledOrigins(): Promise<string[]> {
   return candidates.filter((_, index) => grants[index]);
 }
 
-/** Report changes to the stored instances, from any extension context. Returns the unsubscribe. */
+/** Report changes to the stored instances, from any extension context. */
 export function watchEnabledHosts(onChange: () => void): () => void {
   const listener = (changes: Record<string, unknown>, area: string) => {
     if (area === "local" && STORAGE_KEY in changes) onChange();
@@ -122,15 +120,13 @@ export function applyEnabledHostChanges(): void {
   });
 }
 
-/**
- * Apply `change`, which returns its input untouched when there is nothing to
- * write. Serialized because each write reads the stored map first.
- */
-const updateStored = serialized(async (change: (hosts: EnabledHosts) => EnabledHosts) => {
-  const stored = await readStored();
-  const next = change(stored);
-  if (next !== stored) await browser.storage.local.set({ [STORAGE_KEY]: next });
-});
+// Serialized because each write reads the stored map first.
+const updateStored = serialized(
+  async (change: (hosts: EnabledHosts) => EnabledHosts | "unchanged") => {
+    const next = change(await readStored());
+    if (next !== "unchanged") await browser.storage.local.set({ [STORAGE_KEY]: next });
+  },
+);
 
 function saveEnabledHost(origin: string, flavor: Flavor): Promise<void> {
   return updateStored((hosts) => ({ ...hosts, [origin]: flavor }));
@@ -142,6 +138,6 @@ export function forgetEnabledHostsFor(patterns: string[]): Promise<void> {
     const kept = Object.entries(hosts).filter(
       ([origin]) => !patterns.includes(originPattern(origin)),
     );
-    return kept.length === Object.keys(hosts).length ? hosts : Object.fromEntries(kept);
+    return kept.length === Object.keys(hosts).length ? "unchanged" : Object.fromEntries(kept);
   });
 }

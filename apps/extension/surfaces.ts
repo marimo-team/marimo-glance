@@ -25,9 +25,7 @@ const SELF_HOSTED: Record<Flavor, SurfaceConfig> = {
 
 /**
  * What to run on this page, and the surface that names it in provenance refs.
- * Every origin is its own page load, so this is fixed for the script's
- * lifetime. The store is read only for self-hosted origins, so a known site
- * never pays for a storage read.
+ * Fixed for the script's lifetime, since every origin is its own page load.
  */
 export async function resolvePage(
   url: URL,

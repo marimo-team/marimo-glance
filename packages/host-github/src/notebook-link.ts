@@ -32,9 +32,8 @@ export const githubNotebookLink: NotebookLink = {
 };
 
 /**
- * Whether the repository loads without the viewer's session, which is exactly
- * what molab sees. The page cannot say: GitHub only renders its public-repo meta
- * tag for signed-out viewers.
+ * Whether the repository loads without the viewer's session, as molab sees it.
+ * The page cannot say, since it renders differently for signed-in viewers.
  */
 async function isPublicRepo(repo: string): Promise<boolean> {
   const response = await fetch(repo, { method: "HEAD", credentials: "omit" });

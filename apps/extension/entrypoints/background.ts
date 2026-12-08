@@ -2,11 +2,7 @@ import { browser } from "wxt/browser";
 import { applyEnabledHostChanges, forgetEnabledHostsFor, watchEnabledHosts } from "@/enabled-hosts";
 import { syncRegistrations } from "@/registrations";
 
-/**
- * Keeps content-script registrations a function of two inputs, the granted
- * permissions and the stored instances, by re-syncing whenever either changes,
- * in whichever order they land.
- */
+/** Re-syncs registrations whenever the granted permissions or the stored instances change. */
 export default defineBackground(() => {
   const sync = () => {
     syncRegistrations().catch((error: unknown) => {

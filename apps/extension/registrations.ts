@@ -10,19 +10,14 @@ interface ScriptRegistry {
   registered(): Promise<string[]>;
   register(patterns: string[]): Promise<void>;
   unregister(patterns: string[]): Promise<void>;
-  /** Start the script in a tab that is already open. */
   inject(tabId: number): Promise<void>;
 }
 
 /**
- * Register the content script for exactly the enabled origins, and start it in
- * open tabs of newly registered ones: a fresh grant does not inject, and
- * reloading would cost the user their page. Unchanged registrations are left
- * alone, so a page loading mid-sync still gets the script. Serialized, since
- * concurrent syncs would race on the registrations.
- *
- * Never persisted across sessions: a persisted registration would outlive a
- * permission revoked while the extension was not running.
+ * Register exactly the enabled origins, and start the script in already-open
+ * tabs of new ones, since a grant alone does not inject. Never persisted: a
+ * persisted registration would outlive a permission revoked while the
+ * extension was not running.
  */
 export const syncRegistrations = serialized(async () => {
   const registry = currentRegistry();
