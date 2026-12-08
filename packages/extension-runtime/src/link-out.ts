@@ -32,9 +32,11 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
 
   let pill: { sourceUrl: string; view: LinkOutPill } | null = null;
   // Not re-read on every mutation tick: `settledFor` has its dismissal applied,
-  // `lookupFor` is being read (see `ControllerOptions.reset` for the claim rule).
+  // `lookup` is being read (see `ControllerOptions.reset` for the claim rule).
+  // An object, not the URL, so a superseded lookup for the same URL cannot pass
+  // as its replacement.
   let settledFor: string | null = null;
-  let lookupFor: string | null = null;
+  let lookup: { sourceUrl: string } | null = null;
 
   function hidePill(): void {
     pill?.view.dispose();
@@ -44,7 +46,7 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
   function reset(): void {
     hidePill();
     settledFor = null;
-    lookupFor = null;
+    lookup = null;
   }
 
   async function reconcile(): Promise<void> {
@@ -59,15 +61,18 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
       reset();
       return;
     }
-    if (sourceUrl === settledFor || sourceUrl === lookupFor) return;
+    if (sourceUrl === settledFor || sourceUrl === lookup?.sourceUrl) return;
     // A pill for this notebook stays up while a store change is re-checked.
     if (pill?.sourceUrl !== sourceUrl) hidePill();
 
     const notebook = { sourceUrl, site: window.location.hostname };
-    lookupFor = sourceUrl;
+    const claim = { sourceUrl };
+    lookup = claim;
+    // Any settled notebook is another one; returning to it mid-lookup must look again.
+    settledFor = null;
     const offered = await isOffered(notebook);
-    if (lookupFor !== sourceUrl) return;
-    lookupFor = null;
+    if (lookup !== claim) return;
+    lookup = null;
     // A soft navigation landed during the lookup, before the observer saw it.
     if (link.sourceUrl(new URL(window.location.href)) !== sourceUrl) return reconcile();
     settledFor = sourceUrl;
@@ -121,7 +126,7 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
       dismissals.subscribe(() => {
         // A lookup in flight may have read the store before this change.
         settledFor = null;
-        lookupFor = null;
+        lookup = null;
         trigger();
       }),
   });

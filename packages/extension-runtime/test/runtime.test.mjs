@@ -256,6 +256,29 @@ test("same-page ticks during the fetch wait for it and inject once", async () =>
   runtime.stop();
 });
 
+test("a fetch from before leaving and returning cannot void the fresh one", async () => {
+  const dom = installDom("https://github.com/o/r/blob/main/a.py");
+  seedCodePage();
+  globalThis.sessionStorage.setItem("mv-view", "notebook");
+
+  const fetches = [];
+  const runtime = createRuntime(
+    makeHost({ getSource: () => new Promise((resolve) => fetches.push(resolve)) }),
+  );
+
+  const stale = runtime.syncNow();
+  dom.reconfigure({ url: "https://github.com/o/r" });
+  await runtime.syncNow(); // leaving the notebook resets the runtime
+  dom.reconfigure({ url: "https://github.com/o/r/blob/main/a.py" });
+  const fresh = runtime.syncNow();
+  fetches[0](null); // the stale fetch fails
+  fetches[1]("import marimo\n\napp = marimo.App()\n");
+  await Promise.all([stale, fresh]);
+
+  assert.equal(iframes().length, 1, "the fresh fetch still mounts the notebook");
+  runtime.stop();
+});
+
 test("a transient fetch failure is retried on a later tick", async () => {
   installDom();
   seedCodePage();

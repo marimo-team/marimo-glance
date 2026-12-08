@@ -56,11 +56,13 @@ export async function readEnabledOrigins(): Promise<{
   return { selfHosted, optIn: OPT_IN_ORIGINS.filter((origin) => granted.has(origin)) };
 }
 
-/** Report changes to the stored instances, from any extension context. */
-export function watchEnabledHosts(onChange: () => void): void {
-  browser.storage.onChanged.addListener((changes, area) => {
+/** Report changes to the stored instances, from any extension context. Returns the unsubscribe. */
+export function watchEnabledHosts(onChange: () => void): () => void {
+  const listener = (changes: Record<string, unknown>, area: string) => {
     if (area === "local" && STORAGE_KEY in changes) onChange();
-  });
+  };
+  browser.storage.onChanged.addListener(listener);
+  return () => browser.storage.onChanged.removeListener(listener);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { watchEnabledHosts } from "@/enabled-hosts";
 import { readActiveTabSupport, type SiteSupport } from "./site-support";
 
 /**
@@ -20,6 +21,9 @@ export function useSiteSupport(): {
 
   useEffect(() => {
     refresh();
+    // The background script saves a self-hosted instance after the popup's own
+    // refresh may already have run.
+    return watchEnabledHosts(refresh);
   }, [refresh]);
 
   return { support, refresh };

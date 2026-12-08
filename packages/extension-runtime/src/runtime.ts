@@ -25,8 +25,9 @@ function pageKey(url: URL): string {
 export function createRuntime(host: Host, options: RuntimeOptions = {}): Controller {
   let injectedAgainst: HTMLElement | null = null;
   let handledKey: string | null = null;
-  // The page whose source is being fetched (see `ControllerOptions.reset`).
-  let fetchingKey: string | null = null;
+  // The fetch in flight (see `ControllerOptions.reset`). An object, not the key,
+  // so a fetch for a page revisited after a reset cannot pass as the new one.
+  let fetching: { key: string } | null = null;
   let teardown: (() => void) | null = null;
 
   function reset(): void {
@@ -34,7 +35,7 @@ export function createRuntime(host: Host, options: RuntimeOptions = {}): Control
     teardown = null;
     injectedAgainst = null;
     handledKey = null;
-    fetchingKey = null;
+    fetching = null;
   }
 
   async function reconcile(): Promise<void> {
@@ -48,16 +49,17 @@ export function createRuntime(host: Host, options: RuntimeOptions = {}): Control
     }
 
     const key = pageKey(url);
-    if (key === handledKey || key === fetchingKey) return;
+    if (key === handledKey || key === fetching?.key) return;
     if (!host.findAnchor()) return; // DOM not ready yet; a later observer tick retries.
 
-    fetchingKey = key;
+    const claim = { key };
+    fetching = claim;
     const source = await host.getSource(url).catch((error: unknown) => {
       console.error("[marimo-glance] failed to fetch notebook source", error);
       return null;
     });
-    if (fetchingKey !== key) return;
-    fetchingKey = null;
+    if (fetching !== claim) return;
+    fetching = null;
 
     const code = host.findAnchor();
     if (pageKey(new URL(window.location.href)) !== key || !code) return;

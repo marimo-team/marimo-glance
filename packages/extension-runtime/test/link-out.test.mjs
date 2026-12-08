@@ -253,6 +253,50 @@ test("a lookup that lands after an unobserved navigation offers the notebook now
   linkOut.stop();
 });
 
+test("returning to a notebook while another lookup is in flight brings its pill back", async () => {
+  const dom = installDom(NOTEBOOK_URL);
+  const dismissals = gatedDismissals();
+  const linkOut = createLinkOut(link, { dismissals });
+  const first = linkOut.syncNow();
+  dismissals.release();
+  await first;
+
+  dom.window.history.pushState({}, "", "/o/r/blob/main/other.ipynb");
+  const toOther = linkOut.syncNow();
+  dom.window.history.pushState({}, "", "/o/r/blob/main/nb.ipynb");
+  const back = linkOut.syncNow();
+  dismissals.release();
+  await Promise.all([toOther, back]);
+
+  assert.equal(anchor().href, `https://molab.marimo.io/${NOTEBOOK_URL}`);
+  linkOut.stop();
+});
+
+test("a store change mid-lookup wins over the lookup it superseded", async () => {
+  installDom(NOTEBOOK_URL);
+  const dismissals = memoryDismissals();
+  // Each lookup answers from the store as it was when the lookup began.
+  const answers = [];
+  dismissals.isDismissed = ({ sourceUrl }) => {
+    const answer = dismissals.notebooks.has(sourceUrl);
+    return new Promise((resolve) => answers.push(() => resolve(answer)));
+  };
+  const { schedule, flush } = manualSchedule();
+  const linkOut = createLinkOut(link, { dismissals, schedule });
+
+  linkOut.start(); // lookup 1 reads "not dismissed"
+  dismissals.notebooks.add(NOTEBOOK_URL);
+  dismissals.changed();
+  flush(); // lookup 2 reads "dismissed"
+  answers[0]();
+  await settle();
+  answers[1]();
+  await settle();
+
+  assert.equal(pill(), null);
+  linkOut.stop();
+});
+
 test("a lookup in flight when stopped does not mount", async () => {
   installDom(NOTEBOOK_URL);
   const dismissals = gatedDismissals();
