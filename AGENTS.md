@@ -72,7 +72,7 @@ Both controllers return a `Controller` (`{ start(), stop(), syncNow() }`) built 
 - `stop()`: disconnect observer, tear down anything mounted, reject further work
 - `syncNow()`: run one reconcile pass (used in tests and manual triggers)
 
-Passes are idempotent and keyed: a pass for the page already being fetched or looked up waits on that work instead of restarting it, and a pass that resumes after an `await` to find its claim gone (navigation, reset, stop) drops its result.
+Passes are idempotent and keyed: a pass for a page already claimed (being fetched or looked up, or done) is skipped, and a pass that resumes after an `await` to find its claim replaced (navigation, reset, stop, a storage change) drops its result.
 
 - `createRuntime(host, options?)`: mounts the notebook view and switcher for a `Host`
 - `RuntimeOptions`: `ref` (provenance tag), `schedule` (injectable scheduler), `loadTimeoutMs` (iframe timeout)

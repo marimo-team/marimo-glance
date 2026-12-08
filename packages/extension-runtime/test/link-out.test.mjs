@@ -184,7 +184,7 @@ test("a dismissed notebook is looked up once, not on every pass", async () => {
   linkOut.stop();
 });
 
-test("passes while a lookup is in flight wait for it instead of restarting it", async () => {
+test("passes while a lookup is in flight are skipped instead of restarting it", async () => {
   installDom(NOTEBOOK_URL);
   const dismissals = gatedDismissals();
   const linkOut = createLinkOut(link, { dismissals });

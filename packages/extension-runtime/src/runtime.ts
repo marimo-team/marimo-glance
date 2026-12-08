@@ -24,18 +24,16 @@ function pageKey(url: URL): string {
  */
 export function createRuntime(host: Host, options: RuntimeOptions = {}): Controller {
   let injectedAgainst: HTMLElement | null = null;
-  let handledKey: string | null = null;
-  // The fetch in flight (see `ControllerOptions.reset`). An object, not the key,
-  // so a fetch for a page revisited after a reset cannot pass as the new one.
-  let fetching: { key: string } | null = null;
+  // The page being fetched or already handled. Compared by identity: a fetch
+  // superseded by a reset must drop its result, even for the same page.
+  let claim: { key: string } | null = null;
   let teardown: (() => void) | null = null;
 
   function reset(): void {
     teardown?.();
     teardown = null;
     injectedAgainst = null;
-    handledKey = null;
-    fetching = null;
+    claim = null;
   }
 
   async function reconcile(): Promise<void> {
@@ -49,24 +47,28 @@ export function createRuntime(host: Host, options: RuntimeOptions = {}): Control
     }
 
     const key = pageKey(url);
-    if (key === handledKey || key === fetching?.key) return;
+    if (key === claim?.key) return;
     if (!host.findAnchor()) return; // DOM not ready yet; a later observer tick retries.
 
-    const claim = { key };
-    fetching = claim;
+    const mine = { key };
+    claim = mine;
     const source = await host.getSource(url).catch((error: unknown) => {
       console.error("[marimo-glance] failed to fetch notebook source", error);
       return null;
     });
-    if (fetching !== claim) return;
-    fetching = null;
+    if (claim !== mine) return;
+    // A soft navigation landed during the fetch, before the observer saw it.
+    if (pageKey(new URL(window.location.href)) !== key) {
+      claim = null;
+      return reconcile();
+    }
 
     const code = host.findAnchor();
-    if (pageKey(new URL(window.location.href)) !== key || !code) return;
     // A failed fetch stays retryable; a clean fetch is the terminal outcome.
-    if (source === null) return;
-
-    handledKey = key;
+    if (source === null || !code) {
+      claim = null;
+      return;
+    }
     if (!isMarimoNotebook(source)) return;
 
     teardown?.();

@@ -31,12 +31,10 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
   const { dismissals } = options;
 
   let pill: { sourceUrl: string; view: LinkOutPill } | null = null;
-  // Not re-read on every mutation tick: `settledFor` has its dismissal applied,
-  // `lookup` is being read (see `ControllerOptions.reset` for the claim rule).
-  // An object, not the URL, so a superseded lookup for the same URL cannot pass
-  // as its replacement.
-  let settledFor: string | null = null;
-  let lookup: { sourceUrl: string } | null = null;
+  // The notebook being looked up or already settled, so mutation ticks do not
+  // re-read the store. Compared by identity: a superseded pass for the same
+  // notebook must drop its result.
+  let claim: { sourceUrl: string } | null = null;
 
   function hidePill(): void {
     pill?.view.dispose();
@@ -45,15 +43,14 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
 
   function reset(): void {
     hidePill();
-    settledFor = null;
-    lookup = null;
+    claim = null;
   }
 
   async function reconcile(): Promise<void> {
     // The page removed the pill, e.g. by re-rendering `body`.
     if (pill && !pill.view.isConnected) {
       hidePill();
-      settledFor = null;
+      claim = null;
     }
 
     const sourceUrl = link.sourceUrl(new URL(window.location.href));
@@ -61,21 +58,20 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
       reset();
       return;
     }
-    if (sourceUrl === settledFor || sourceUrl === lookup?.sourceUrl) return;
+    if (sourceUrl === claim?.sourceUrl) return;
     // A pill for this notebook stays up while a store change is re-checked.
     if (pill?.sourceUrl !== sourceUrl) hidePill();
 
+    const mine = { sourceUrl };
+    claim = mine;
     const notebook = { sourceUrl, site: window.location.hostname };
-    const claim = { sourceUrl };
-    lookup = claim;
-    // Any settled notebook is another one; returning to it mid-lookup must look again.
-    settledFor = null;
     const offered = await isOffered(notebook);
-    if (lookup !== claim) return;
-    lookup = null;
+    if (claim !== mine) return;
     // A soft navigation landed during the lookup, before the observer saw it.
-    if (link.sourceUrl(new URL(window.location.href)) !== sourceUrl) return reconcile();
-    settledFor = sourceUrl;
+    if (link.sourceUrl(new URL(window.location.href)) !== sourceUrl) {
+      claim = null;
+      return reconcile();
+    }
 
     if (!offered) hidePill();
     else if (!pill) showPill(notebook);
@@ -99,7 +95,7 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
 
   function showPill(notebook: LinkedNotebook): void {
     const hide = (dismissal: Dismissal) => {
-      // `settledFor` stays set, so the pill stays down until the store reports
+      // The claim stays, so the pill stays down until the store reports
       // the write and the re-check confirms it.
       hidePill();
       dismissals.dismiss(dismissal).catch((error: unknown) => {
@@ -125,8 +121,7 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
     watch: (trigger) =>
       dismissals.subscribe(() => {
         // A lookup in flight may have read the store before this change.
-        settledFor = null;
-        lookup = null;
+        claim = null;
         trigger();
       }),
   });

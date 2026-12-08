@@ -10,11 +10,7 @@ export interface Controller {
 export interface ControllerOptions {
   /** Bring the page in step with what it currently shows. Must be idempotent. */
   reconcile(): Promise<void>;
-  /**
-   * Remove anything mounted and forget all progress, including work in flight.
-   * Passes claim a key before awaiting and drop their result if the claim moved
-   * on (navigation, reset, stop); same-key passes wait instead of restarting.
-   */
+  /** Remove anything mounted and forget all progress, including work in flight. */
   reset(): void;
   /** Extra change sources beyond DOM mutations, e.g. storage. Returns the unsubscribe. */
   watch?(trigger: () => void): () => void;

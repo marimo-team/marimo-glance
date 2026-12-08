@@ -226,7 +226,7 @@ test("overlapping syncs across a navigation inject once without a reboot", async
   runtime.stop();
 });
 
-test("same-page ticks during the fetch wait for it and inject once", async () => {
+test("same-page ticks during the fetch are skipped, and it injects once", async () => {
   installDom();
   seedCodePage();
   globalThis.sessionStorage.setItem("mv-view", "notebook");
@@ -276,6 +276,36 @@ test("a fetch from before leaving and returning cannot void the fresh one", asyn
   await Promise.all([stale, fresh]);
 
   assert.equal(iframes().length, 1, "the fresh fetch still mounts the notebook");
+  runtime.stop();
+});
+
+test("a navigation during the fetch that the observer never reports is still handled", async () => {
+  const dom = installDom("https://github.com/o/r/blob/main/a.py");
+  seedCodePage();
+  globalThis.sessionStorage.setItem("mv-view", "notebook");
+
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const fetched = [];
+  const runtime = createRuntime(
+    makeHost({
+      getSource: async (url) => {
+        fetched.push(url.pathname);
+        if (fetched.length === 1) await gate;
+        return "import marimo\n\napp = marimo.App()\n";
+      },
+    }),
+  );
+
+  const pending = runtime.syncNow();
+  dom.window.history.pushState({}, "", "/o/r/blob/main/b.py");
+  release();
+  await pending;
+
+  assert.deepEqual(fetched, ["/o/r/blob/main/a.py", "/o/r/blob/main/b.py"]);
+  assert.equal(iframes().length, 1, "the page now shown is rendered");
   runtime.stop();
 });
 
