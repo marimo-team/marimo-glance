@@ -37,7 +37,7 @@ On github.com the button only appears for a public repository. To check, unless 
 
 The extension remembers whether you last chose the interactive or original view using your browser's `sessionStorage`. This preference lives only in your browser for the current session and is never transmitted anywhere.
 
-If you dismiss the "Open in molab" button, the extension saves what you chose to hide in your browser's extension storage (`storage.local`): either that notebook's URL or the site's hostname, such as `github.com`. This keeps the button hidden, and the extension popup offers "Show again" for a hidden site. The same storage holds the self-hosted instances you have enabled and which platform each one runs. None of this is ever transmitted anywhere.
+If you dismiss the "Open in molab" button, the extension saves what you chose to hide in your browser's extension storage (`storage.local`): either that notebook's URL or the site's hostname, such as `github.com`. This keeps the button hidden, and the extension popup offers "Show again" for a hidden site or notebook. The same storage holds the self-hosted instances you have enabled and which platform each one runs. None of this is ever transmitted anywhere.
 
 ## What we do not do
 

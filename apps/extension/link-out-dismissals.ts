@@ -1,4 +1,4 @@
-import type { DismissalStore } from "@marimo/extension-runtime";
+import type { Dismissal, DismissalStore } from "@marimo/extension-runtime";
 import { browser } from "wxt/browser";
 import { watchLocalStorage } from "./watch-local-storage";
 
@@ -8,6 +8,8 @@ const NOTEBOOK_PREFIX = "dismissedNotebook:";
 
 const siteKey = (site: string) => `${SITE_PREFIX}${site}`;
 const notebookKey = (sourceUrl: string) => `${NOTEBOOK_PREFIX}${sourceUrl}`;
+const keyFor = (dismissal: Dismissal) =>
+  dismissal.scope === "site" ? siteKey(dismissal.site) : notebookKey(dismissal.sourceUrl);
 
 async function anyDismissed(keys: string[]): Promise<boolean> {
   const stored = await browser.storage.local.get(keys);
@@ -15,8 +17,9 @@ async function anyDismissed(keys: string[]): Promise<boolean> {
 }
 
 interface LinkOutDismissals extends DismissalStore {
-  isSiteDismissed(site: string): Promise<boolean>;
-  restoreSite(site: string): Promise<void>;
+  /** Whether exactly this dismissal is stored, unlike `isDismissed`, which checks both scopes. */
+  has(dismissal: Dismissal): Promise<boolean>;
+  restore(dismissal: Dismissal): Promise<void>;
 }
 
 /** The molab pill's dismissals, kept in `storage.local` and shared by every tab and the popup. */
@@ -26,9 +29,7 @@ export const linkOutDismissals: LinkOutDismissals = {
   },
 
   async dismiss(dismissal) {
-    const key =
-      dismissal.scope === "site" ? siteKey(dismissal.site) : notebookKey(dismissal.sourceUrl);
-    await browser.storage.local.set({ [key]: true });
+    await browser.storage.local.set({ [keyFor(dismissal)]: true });
   },
 
   subscribe(onChange) {
@@ -38,11 +39,11 @@ export const linkOutDismissals: LinkOutDismissals = {
     );
   },
 
-  isSiteDismissed(site) {
-    return anyDismissed([siteKey(site)]);
+  has(dismissal) {
+    return anyDismissed([keyFor(dismissal)]);
   },
 
-  async restoreSite(site) {
-    await browser.storage.local.remove(siteKey(site));
+  async restore(dismissal) {
+    await browser.storage.local.remove(keyFor(dismissal));
   },
 };

@@ -1,11 +1,19 @@
 import { browser } from "wxt/browser";
 import { isGranted, storedFlavor } from "@/enabled-hosts";
 import { type BuiltInSurface, builtInSite, type OptInSurface, optInSite } from "@/hosts";
+import { linkedNotebook } from "@/surfaces";
 
+/** `sourceUrl` names the notebook the tab offers to molab, if any. */
 export type SiteSupport =
   | { kind: "checking" }
-  | { kind: "built-in"; surface: BuiltInSurface; hostname: string }
-  | { kind: "opt-in"; surface: OptInSurface; origin: string; enabled: boolean }
+  | { kind: "built-in"; surface: BuiltInSurface; hostname: string; sourceUrl: string | null }
+  | {
+      kind: "opt-in";
+      surface: OptInSurface;
+      origin: string;
+      enabled: boolean;
+      sourceUrl: string | null;
+    }
   | { kind: "self-hosted"; origin: string }
   | { kind: "unsupported"; origin: string | null };
 
@@ -25,16 +33,17 @@ export async function readActiveTabSupport(): Promise<SiteSupport> {
   }
 
   const url = new URL(tab.url);
+  const sourceUrl = linkedNotebook(url)?.sourceUrl ?? null;
 
   const builtIn = builtInSite(url);
   if (builtIn) {
-    return { kind: "built-in", surface: builtIn, hostname: url.hostname };
+    return { kind: "built-in", surface: builtIn, hostname: url.hostname, sourceUrl };
   }
 
   const optIn = optInSite(url);
   if (optIn) {
     const enabled = await isGranted(url.origin);
-    return { kind: "opt-in", surface: optIn, origin: url.origin, enabled };
+    return { kind: "opt-in", surface: optIn, origin: url.origin, enabled, sourceUrl };
   }
 
   if ((await storedFlavor(url.origin)) && (await isGranted(url.origin))) {

@@ -19,6 +19,7 @@ describe("readActiveTabSupport", () => {
       kind: "built-in",
       surface: "github",
       hostname: "github.com",
+      sourceUrl: "https://github.com/o/r/blob/main/nb.ipynb",
     });
   });
 
@@ -29,6 +30,7 @@ describe("readActiveTabSupport", () => {
       surface: "colab",
       origin: "https://colab.research.google.com",
       enabled: false,
+      sourceUrl: COLAB,
     });
 
     grantOrigins("https://colab.research.google.com/*");

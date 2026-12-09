@@ -1,3 +1,4 @@
+import type { LinkedNotebook } from "@marimo/extension-runtime";
 import { colabNotebookLink } from "@marimo/host-colab";
 import { githubHost, githubNotebookLink } from "@marimo/host-github";
 import { gitlabHost } from "@marimo/host-gitlab";
@@ -30,4 +31,13 @@ export async function resolvePage(
   const flavor = await storedFlavor(url.origin);
   // Only the host applies: molab cannot fetch from a self-hosted instance.
   return flavor ? { surface: flavor, config: { host: KNOWN_SURFACES[flavor].host } } : null;
+}
+
+/** The notebook a known site's page offers to molab, keyed as its content script keys a dismissal. */
+export function linkedNotebook(url: URL): LinkedNotebook | null {
+  const known = builtInSite(url) ?? optInSite(url);
+  if (!known) return null;
+  const config: SurfaceConfig = KNOWN_SURFACES[known];
+  const sourceUrl = config.link?.sourceUrl(url) ?? null;
+  return sourceUrl === null ? null : { sourceUrl, site: url.hostname };
 }

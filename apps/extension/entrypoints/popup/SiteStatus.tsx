@@ -51,7 +51,14 @@ export default function SiteStatus({
       return null;
 
     case "built-in":
-      return <KnownSite surface={support.surface} hostname={support.hostname} active />;
+      return (
+        <KnownSite
+          surface={support.surface}
+          hostname={support.hostname}
+          sourceUrl={support.sourceUrl}
+          active
+        />
+      );
 
     case "opt-in": {
       const { origin } = support;
@@ -59,6 +66,7 @@ export default function SiteStatus({
         <KnownSite
           surface={support.surface}
           hostname={new URL(origin).hostname}
+          sourceUrl={support.sourceUrl}
           active={support.enabled}
           action={
             support.enabled ? (
@@ -119,18 +127,20 @@ function settle(task: Promise<unknown>, verb: "enable" | "disable", onChange: ()
 function KnownSite({
   surface,
   hostname,
+  sourceUrl,
   active,
   action,
 }: {
   surface: Surface;
   hostname: string;
+  sourceUrl: string | null;
   active: boolean;
   action?: ReactNode;
 }) {
   const site = SITES[surface];
   return (
     <SiteCard active={active} site={site.label} description={site.description} action={action}>
-      {active && <LinkOutRestore site={hostname} />}
+      {active && <LinkOutRestore site={hostname} sourceUrl={sourceUrl} />}
     </SiteCard>
   );
 }

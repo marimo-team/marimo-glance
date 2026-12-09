@@ -49,12 +49,26 @@ describe("linkOutDismissals", () => {
     await linkOutDismissals.dismiss({ scope: "site", site: "github.com" });
 
     await Promise.all([
-      linkOutDismissals.restoreSite("github.com"),
+      linkOutDismissals.restore({ scope: "site", site: "github.com" }),
       linkOutDismissals.dismiss({ scope: "site", site: "colab.research.google.com" }),
     ]);
 
-    expect(await linkOutDismissals.isSiteDismissed("github.com")).toBe(false);
-    expect(await linkOutDismissals.isSiteDismissed("colab.research.google.com")).toBe(true);
+    expect(await linkOutDismissals.has({ scope: "site", site: "github.com" })).toBe(false);
+    expect(await linkOutDismissals.has({ scope: "site", site: "colab.research.google.com" })).toBe(
+      true,
+    );
+  });
+
+  it("restores one notebook, and tells its own hide apart from its site's", async () => {
+    await linkOutDismissals.dismiss({ scope: "notebook", sourceUrl: NOTEBOOK });
+    expect(await linkOutDismissals.has({ scope: "notebook", sourceUrl: NOTEBOOK })).toBe(true);
+    expect(await linkOutDismissals.has({ scope: "site", site: "github.com" })).toBe(false);
+
+    await linkOutDismissals.restore({ scope: "notebook", sourceUrl: NOTEBOOK });
+
+    expect(await linkOutDismissals.isDismissed({ sourceUrl: NOTEBOOK, site: "github.com" })).toBe(
+      false,
+    );
   });
 
   it("reads a malformed stored value as not hidden", async () => {
@@ -67,11 +81,11 @@ describe("linkOutDismissals", () => {
 
   it("restores a hidden site", async () => {
     await linkOutDismissals.dismiss({ scope: "site", site: "github.com" });
-    expect(await linkOutDismissals.isSiteDismissed("github.com")).toBe(true);
+    expect(await linkOutDismissals.has({ scope: "site", site: "github.com" })).toBe(true);
 
-    await linkOutDismissals.restoreSite("github.com");
+    await linkOutDismissals.restore({ scope: "site", site: "github.com" });
 
-    expect(await linkOutDismissals.isSiteDismissed("github.com")).toBe(false);
+    expect(await linkOutDismissals.has({ scope: "site", site: "github.com" })).toBe(false);
   });
 
   it("reports dismissal changes until unsubscribed, ignoring unrelated keys", async () => {
@@ -85,7 +99,7 @@ describe("linkOutDismissals", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
 
     unsubscribe();
-    await linkOutDismissals.restoreSite("github.com");
+    await linkOutDismissals.restore({ scope: "site", site: "github.com" });
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 });
