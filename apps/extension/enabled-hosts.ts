@@ -64,7 +64,7 @@ export async function enabledOrigins(): Promise<string[]> {
 
 /** Report changes to the stored instances, from any extension context. */
 export function watchEnabledHosts(onChange: () => void): () => void {
-  return watchLocalStorage([STORAGE_KEY], onChange);
+  return watchLocalStorage((key) => key === STORAGE_KEY, onChange);
 }
 
 /**

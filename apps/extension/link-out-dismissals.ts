@@ -2,26 +2,16 @@ import type { DismissalStore } from "@marimo/extension-runtime";
 import { browser } from "wxt/browser";
 import { watchLocalStorage } from "./watch-local-storage";
 
-const NOTEBOOKS_KEY = "dismissedNotebooks";
-const SITES_KEY = "dismissedSites";
+// One key per entry, so writes from different tabs never overwrite each other.
+const SITE_PREFIX = "dismissedSite:";
+const NOTEBOOK_PREFIX = "dismissedNotebook:";
 
-/** Bounds storage growth; the oldest entries are forgotten first. */
-const MAX_ENTRIES = 500;
+const siteKey = (site: string) => `${SITE_PREFIX}${site}`;
+const notebookKey = (sourceUrl: string) => `${NOTEBOOK_PREFIX}${sourceUrl}`;
 
-/** A stored list, or empty when missing or written in some other shape. */
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : [];
-}
-
-async function readList(key: string): Promise<string[]> {
-  const stored = await browser.storage.local.get(key);
-  return stringList(stored[key]);
-}
-
-async function addToList(key: string, value: string): Promise<void> {
-  const list = await readList(key);
-  if (list.includes(value)) return;
-  await browser.storage.local.set({ [key]: [...list, value].slice(-MAX_ENTRIES) });
+async function anyDismissed(keys: string[]): Promise<boolean> {
+  const stored = await browser.storage.local.get(keys);
+  return keys.some((key) => stored[key] === true);
 }
 
 interface LinkOutDismissals extends DismissalStore {
@@ -31,29 +21,28 @@ interface LinkOutDismissals extends DismissalStore {
 
 /** The molab pill's dismissals, kept in `storage.local` and shared by every tab and the popup. */
 export const linkOutDismissals: LinkOutDismissals = {
-  async isDismissed({ sourceUrl, site }) {
-    const stored = await browser.storage.local.get([NOTEBOOKS_KEY, SITES_KEY]);
-    return (
-      stringList(stored[SITES_KEY]).includes(site) ||
-      stringList(stored[NOTEBOOKS_KEY]).includes(sourceUrl)
-    );
+  isDismissed({ sourceUrl, site }) {
+    return anyDismissed([siteKey(site), notebookKey(sourceUrl)]);
   },
 
   async dismiss(dismissal) {
-    if (dismissal.scope === "site") await addToList(SITES_KEY, dismissal.site);
-    else await addToList(NOTEBOOKS_KEY, dismissal.sourceUrl);
+    const key =
+      dismissal.scope === "site" ? siteKey(dismissal.site) : notebookKey(dismissal.sourceUrl);
+    await browser.storage.local.set({ [key]: true });
   },
 
   subscribe(onChange) {
-    return watchLocalStorage([NOTEBOOKS_KEY, SITES_KEY], onChange);
+    return watchLocalStorage(
+      (key) => key.startsWith(SITE_PREFIX) || key.startsWith(NOTEBOOK_PREFIX),
+      onChange,
+    );
   },
 
-  async isSiteDismissed(site) {
-    return (await readList(SITES_KEY)).includes(site);
+  isSiteDismissed(site) {
+    return anyDismissed([siteKey(site)]);
   },
 
   async restoreSite(site) {
-    const sites = await readList(SITES_KEY);
-    await browser.storage.local.set({ [SITES_KEY]: sites.filter((entry) => entry !== site) });
+    await browser.storage.local.remove(siteKey(site));
   },
 };
