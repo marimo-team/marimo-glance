@@ -27,7 +27,8 @@ export default function App() {
           <ExternalLink href={PRIVACY_URL}>Privacy</ExternalLink>
         </nav>
         <p className="mt-2 text-xs text-muted-foreground">
-          Runs in your browser. Nothing leaves it unless you open a notebook in molab.
+          Runs in your browser. Beyond asking GitHub whether a repository is public, nothing leaves
+          it unless you open a notebook in molab.
         </p>
       </footer>
     </div>

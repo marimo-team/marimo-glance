@@ -36,7 +36,12 @@ export const githubNotebookLink: NotebookLink = {
  * The page cannot say, since it renders differently for signed-in viewers.
  */
 async function isPublicRepo(repo: string): Promise<boolean> {
-  const response = await fetch(repo, { method: "HEAD", credentials: "omit" });
+  // No referrer: the page URL would tell GitHub which notebook is open.
+  const response = await fetch(repo, {
+    method: "HEAD",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
   if (response.ok) return true;
   if (response.status === 404) return false;
   // Rate limits and outages say nothing about the repo, so are not cached.

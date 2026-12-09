@@ -71,7 +71,12 @@ const IPYNB_URL = "https://github.com/o/r/blob/main/a/nb.ipynb";
 function stubRepos(statuses) {
   const requests = [];
   globalThis.fetch = async (input, init) => {
-    requests.push({ url: String(input), method: init?.method, credentials: init?.credentials });
+    requests.push({
+      url: String(input),
+      method: init?.method,
+      credentials: init?.credentials,
+      referrerPolicy: init?.referrerPolicy,
+    });
     const status = statuses[String(input)];
     if (status === undefined) throw new TypeError("Failed to fetch");
     return { ok: status >= 200 && status < 300, status };
@@ -92,12 +97,17 @@ test("githubNotebookLink skips GitHub Enterprise, which molab cannot fetch", () 
   );
 });
 
-test("githubNotebookLink checks the repo without the viewer's cookies", async () => {
+test("githubNotebookLink checks the repo without the viewer's cookies or the page URL", async () => {
   const requests = stubRepos({ "https://github.com/o/r": 200 });
 
   assert.equal(await githubNotebookLink.canImport(IPYNB_URL), true);
   assert.deepEqual(requests, [
-    { url: "https://github.com/o/r", method: "HEAD", credentials: "omit" },
+    {
+      url: "https://github.com/o/r",
+      method: "HEAD",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    },
   ]);
 });
 
