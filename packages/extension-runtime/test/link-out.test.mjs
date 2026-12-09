@@ -408,7 +408,7 @@ test("an importable notebook gets the pill once the check passes", async () => {
   linkOut.stop();
 });
 
-test("a failed import check hides the pill rather than guessing", async (t) => {
+test("an import check that keeps failing hides the pill after its retries", async (t) => {
   installDom(NOTEBOOK_URL);
   const logged = t.mock.method(console, "error", () => {});
   const linkOut = createLinkOut(
@@ -418,14 +418,80 @@ test("a failed import check hides the pill rather than guessing", async (t) => {
         throw new TypeError("Failed to fetch");
       },
     },
-    { dismissals: memoryDismissals() },
+    { dismissals: memoryDismissals(), retryDelaysMs: [1, 1] },
   );
 
   await linkOut.syncNow();
 
   assert.equal(pill(), null);
-  assert.equal(logged.mock.callCount(), 1);
+  assert.equal(logged.mock.callCount(), 3);
   linkOut.stop();
+});
+
+test("an import check that fails once is retried, and the pill shows on recovery", async (t) => {
+  installDom(NOTEBOOK_URL);
+  t.mock.method(console, "error", () => {});
+  const answers = [Promise.reject(new Error("GitHub answered 503")), Promise.resolve(true)];
+  answers[0].catch(() => {});
+  const linkOut = createLinkOut(
+    { ...link, canImport: () => answers.shift() },
+    { dismissals: memoryDismissals(), retryDelaysMs: [1] },
+  );
+
+  await linkOut.syncNow();
+
+  assert.ok(pill());
+  assert.equal(answers.length, 0);
+  linkOut.stop();
+});
+
+test("a retry is abandoned once the viewer navigates away", async (t) => {
+  const dom = installDom(NOTEBOOK_URL);
+  t.mock.method(console, "error", () => {});
+  let checks = 0;
+  const linkOut = createLinkOut(
+    {
+      ...link,
+      canImport: async () => {
+        checks += 1;
+        throw new Error("GitHub answered 503");
+      },
+    },
+    { dismissals: memoryDismissals(), retryDelaysMs: [5] },
+  );
+
+  const pending = linkOut.syncNow();
+  await settle();
+  dom.window.history.pushState({}, "", "/o/r/blob/main/README.md");
+  await pending;
+
+  assert.equal(checks, 1);
+  assert.equal(pill(), null);
+  linkOut.stop();
+});
+
+test("stopping during the dismissal read never starts the import check", async () => {
+  installDom(NOTEBOOK_URL);
+  const dismissals = gatedDismissals();
+  let checks = 0;
+  const linkOut = createLinkOut(
+    {
+      ...link,
+      canImport: async () => {
+        checks += 1;
+        return true;
+      },
+    },
+    { dismissals },
+  );
+
+  const pending = linkOut.syncNow();
+  linkOut.stop();
+  dismissals.release();
+  await pending;
+
+  assert.equal(checks, 0);
+  assert.equal(pill(), null);
 });
 
 test("a dismissed notebook is never checked for import", async () => {

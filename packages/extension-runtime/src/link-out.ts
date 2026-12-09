@@ -24,11 +24,15 @@ export interface DismissalStore {
 
 export interface LinkOutOptions extends Pick<ControllerOptions, "schedule"> {
   dismissals: DismissalStore;
+  /** Milliseconds to wait before each retry of a failed `canImport`. */
+  retryDelaysMs?: readonly number[];
 }
+
+const RETRY_DELAYS_MS = [2_000, 10_000];
 
 /** Keeps the molab pill in step with the notebook the page shows, and with dismissals made elsewhere. */
 export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Controller {
-  const { dismissals } = options;
+  const { dismissals, retryDelaysMs = RETRY_DELAYS_MS } = options;
 
   let pill: { sourceUrl: string; view: LinkOutPill } | null = null;
   // The notebook being looked up or already settled, so mutation ticks do not
@@ -62,7 +66,9 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
     const mine = { sourceUrl };
     claim = mine;
     const notebook = { sourceUrl, site: window.location.hostname };
-    const offered = await isOffered(notebook);
+    const isCurrent = () =>
+      claim === mine && link.sourceUrl(new URL(window.location.href)) === sourceUrl;
+    const offered = await isOffered(notebook, isCurrent);
     if (claim !== mine) return;
     // A soft navigation landed during the lookup, before the observer saw it.
     if (link.sourceUrl(new URL(window.location.href)) !== sourceUrl) {
@@ -74,8 +80,11 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
     else if (!pill) showPill(notebook);
   }
 
-  /** Dismissals first, so a hidden notebook never costs a `canImport` check. */
-  async function isOffered(notebook: LinkedNotebook): Promise<boolean> {
+  /**
+   * Dismissals first, so a hidden notebook never costs a `canImport` check.
+   * Gives up early once the pass is superseded; the caller then drops it.
+   */
+  async function isOffered(notebook: LinkedNotebook, isCurrent: () => boolean): Promise<boolean> {
     const dismissed = await dismissals.isDismissed(notebook).catch((error: unknown) => {
       // Storage is unreadable, typically because the extension was reloaded.
       // Stay hidden rather than resurface a pill the viewer may have hidden.
@@ -84,10 +93,19 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
     });
     if (dismissed) return false;
     if (!link.canImport) return true;
-    return link.canImport(notebook.sourceUrl).catch((error: unknown) => {
-      console.error("[marimo-glance] failed to check whether molab can import", error);
-      return false;
-    });
+
+    // A failed check says nothing about the notebook, e.g. a rate limit, so it
+    // is retried a few times while the notebook stays on screen.
+    for (const delay of [0, ...retryDelaysMs]) {
+      if (delay > 0) await sleep(delay);
+      if (!isCurrent()) return false;
+      try {
+        return await link.canImport(notebook.sourceUrl);
+      } catch (error: unknown) {
+        console.error("[marimo-glance] failed to check whether molab can import", error);
+      }
+    }
+    return false;
   }
 
   function showPill(notebook: LinkedNotebook): void {
@@ -122,4 +140,8 @@ export function createLinkOut(link: NotebookLink, options: LinkOutOptions): Cont
         trigger();
       }),
   });
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
