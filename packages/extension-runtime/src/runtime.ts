@@ -48,7 +48,8 @@ export function createRuntime(host: Host, options: RuntimeOptions = {}): Control
 
     const key = pageKey(url);
     if (key === claim?.key) return;
-    if (!host.findAnchor()) return; // DOM not ready yet; a later observer tick retries.
+    const code = host.findAnchor();
+    if (!code) return; // DOM not ready yet; a later observer tick retries.
 
     const mine = { key };
     claim = mine;
@@ -57,15 +58,15 @@ export function createRuntime(host: Host, options: RuntimeOptions = {}): Control
       return null;
     });
     if (claim !== mine) return;
-    // A soft navigation landed during the fetch, before the observer saw it.
-    if (pageKey(new URL(window.location.href)) !== key) {
+    // A soft navigation, or a re-render showing another file at the same URL
+    // (a gist), landed during the fetch before the observer saw it.
+    if (pageKey(new URL(window.location.href)) !== key || host.findAnchor() !== code) {
       claim = null;
       return reconcile();
     }
 
-    const code = host.findAnchor();
     // A failed fetch stays retryable; a clean fetch is the terminal outcome.
-    if (source === null || !code) {
+    if (source === null) {
       claim = null;
       return;
     }

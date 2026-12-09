@@ -300,6 +300,38 @@ test("a navigation during the fetch that the observer never reports is still han
   runtime.stop();
 });
 
+test("a file swapped in at the same URL during the fetch gets its own source", async () => {
+  installDom("https://gist.github.com/o/abc.py");
+  const { code: first } = seedCodePage();
+  globalThis.sessionStorage.setItem("mv-view", "notebook");
+
+  const { promise: gate, resolve: release } = Promise.withResolvers();
+  const fetchedFor = [];
+  const runtime = createRuntime(
+    makeHost({
+      getSource: async () => {
+        const anchor = globalThis.document.querySelector("#code");
+        fetchedFor.push(anchor.textContent);
+        if (fetchedFor.length === 1) await gate;
+        return NOTEBOOK_SOURCE;
+      },
+    }),
+  );
+
+  const pending = runtime.syncNow();
+  first.remove();
+  const { code: second } = seedCodePage();
+  second.textContent = "file B";
+  await runtime.syncNow(); // the observer tick for the swap, while A's fetch is held
+  release();
+  await pending;
+
+  assert.deepEqual(fetchedFor, ["original source", "file B"]);
+  assert.equal(second.style.display, "none", "the notebook replaces file B's code");
+  assert.equal(iframes().length, 1);
+  runtime.stop();
+});
+
 test("a transient fetch failure is retried on a later tick", async () => {
   installDom();
   seedCodePage();
