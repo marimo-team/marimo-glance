@@ -1,6 +1,7 @@
 import { createLinkOut, createRuntime } from "@marimo/extension-runtime";
 import { PAGE_MATCHES } from "../hosts";
 import { linkOutDismissals } from "../link-out-dismissals";
+import { watchRevoked } from "../revocations";
 import { resolvePage } from "../surfaces";
 
 export default defineContentScript({
@@ -23,9 +24,11 @@ export default defineContentScript({
       link && createLinkOut(link, { dismissals: linkOutDismissals }),
     ].filter((controller) => controller !== undefined);
 
-    for (const controller of controllers) controller.start();
-    ctx.onInvalidated(() => {
+    const stop = () => {
       for (const controller of controllers) controller.stop();
-    });
+    };
+    for (const controller of controllers) controller.start();
+    ctx.onInvalidated(stop);
+    ctx.onInvalidated(watchRevoked(location.origin, stop));
   },
 });

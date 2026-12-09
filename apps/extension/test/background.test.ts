@@ -71,4 +71,19 @@ describe("background", () => {
       expect(registry.matches()).toEqual([]);
     });
   });
+
+  // The popup's Disable and the browser's site settings both end in this event.
+  it("tells open tabs when an origin is revoked, so running pages stop", async () => {
+    grantOrigins(COLAB);
+    background.main();
+    vi.mocked(fakeBrowser.tabs.query).mockResolvedValue([{ id: 3 }] as never);
+    const sent = vi.spyOn(fakeBrowser.tabs, "sendMessage").mockResolvedValue(undefined);
+
+    grantOrigins();
+    events.removed({ origins: [COLAB] });
+
+    await vi.waitFor(() =>
+      expect(sent).toHaveBeenCalledWith(3, { type: "origins-revoked", origins: [COLAB] }),
+    );
+  });
 });
