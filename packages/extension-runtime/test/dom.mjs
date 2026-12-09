@@ -43,12 +43,14 @@ export function seedCodePage() {
   return { code };
 }
 
+export const NOTEBOOK_SOURCE = "import marimo\n\napp = marimo.App()\n";
+
 /** A minimal Host stub whose behaviour each test tunes via overrides. */
 export function makeHost(overrides = {}) {
   return {
     id: "test",
     matches: (url) => url.pathname.endsWith(".py"),
-    getSource: async () => "import marimo\n\napp = marimo.App()\n",
+    getSource: async () => NOTEBOOK_SOURCE,
     findAnchor: () => globalThis.document.querySelector("#code"),
     ...overrides,
   };

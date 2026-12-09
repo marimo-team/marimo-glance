@@ -1,86 +1,126 @@
 import { browser } from "wxt/browser";
-import { isBuiltInOrigin, originPattern, readEnabledHosts } from "./enabled-hosts";
+import { enabledOrigins, originPattern } from "./enabled-hosts";
+import { serialized } from "./serialized";
 
 const CONTENT_SCRIPT = "/content-scripts/content.js";
+
+/** The browser's API for content scripts registered at runtime. */
+interface ScriptRegistry {
+  /** The match patterns this extension has registered. */
+  registered(): Promise<string[]>;
+  register(patterns: string[]): Promise<void>;
+  unregister(patterns: string[]): Promise<void>;
+  inject(tabId: number): Promise<void>;
+}
+
+/**
+ * Register exactly the enabled origins, and start the script in already-open
+ * tabs of new ones, since a grant alone does not inject. Never persisted: a
+ * persisted registration would outlive a permission revoked while the
+ * extension was not running.
+ */
+export const syncRegistrations = serialized(async () => {
+  const registry = currentRegistry();
+  const wanted = (await enabledOrigins()).map(originPattern);
+  const registered = await registry.registered();
+  const added = wanted.filter((pattern) => !registered.includes(pattern));
+  const removed = registered.filter((pattern) => !wanted.includes(pattern));
+
+  await registry.unregister(removed);
+  await registry.register(added);
+  if (added.length > 0) await injectIntoOpenTabs(registry, added);
+});
+
+async function injectIntoOpenTabs(registry: ScriptRegistry, patterns: string[]): Promise<void> {
+  const tabs = await browser.tabs.query({ url: patterns });
+  await Promise.allSettled(
+    tabs.flatMap((tab) => (tab.id === undefined ? [] : [registry.inject(tab.id)])),
+  );
+}
+
+function currentRegistry(): ScriptRegistry {
+  // Typed as always present, but the Firefox build has no `scripting` permission.
+  const hasScripting = Boolean(browser.scripting?.registerContentScripts);
+  return hasScripting ? scriptingRegistry : contentScriptsRegistry;
+}
+
 const ID_PREFIX = "enabled:";
 
-/**
- * Firefox MV2 registration handles, which live only for this background
- * session. They are tracked here so a re-sync can drop them before registering
- * again; Chrome MV3 has `getRegisteredContentScripts` and needs no bookkeeping.
- */
-const sessionHandles: { unregister(): void }[] = [];
+const scriptingRegistry: ScriptRegistry = {
+  async registered() {
+    return (await browser.scripting.getRegisteredContentScripts())
+      .map((script) => script.id)
+      .filter((id) => id.startsWith(ID_PREFIX))
+      .map((id) => id.slice(ID_PREFIX.length));
+  },
 
-/**
- * Register the content script for every enabled origin, replacing whatever was
- * registered before.
- *
- * Registrations are not persisted across browser sessions even on Chrome, where
- * they could be: the background script re-syncs at startup anyway, and letting
- * the browser remember them would leave a live registration for an origin whose
- * permission was revoked while the extension was not running.
- */
-export async function syncRegistrations(): Promise<void> {
-  // A built-in origin is already covered by the static `matches`, so registering
-  // it again would inject the script twice and start two runtimes on one page.
-  // The popup will not offer to enable one, but a stale storage entry from an
-  // earlier version must not be able to cause it either.
-  const origins = Object.keys(await readEnabledHosts()).filter(
-    (origin) => !isBuiltInOrigin(origin),
-  );
-  const patterns = origins.map(originPattern);
+  async register(patterns) {
+    if (patterns.length === 0) return;
+    await browser.scripting.registerContentScripts(
+      patterns.map((pattern) => ({
+        id: `${ID_PREFIX}${pattern}`,
+        matches: [pattern],
+        js: [CONTENT_SCRIPT],
+        runAt: "document_idle" as const,
+        persistAcrossSessions: false,
+      })),
+    );
+  },
 
-  if (browser.scripting?.registerContentScripts) {
-    const registered = await browser.scripting.getRegisteredContentScripts();
-    const ids = registered
-      .filter((script) => script.id.startsWith(ID_PREFIX))
-      .map((script) => script.id);
-    if (ids.length > 0) {
-      await browser.scripting.unregisterContentScripts({ ids });
-    }
-    if (patterns.length > 0) {
-      await browser.scripting.registerContentScripts(
-        patterns.map((pattern) => ({
-          id: `${ID_PREFIX}${pattern}`,
-          matches: [pattern],
-          js: [CONTENT_SCRIPT],
-          runAt: "document_idle" as const,
-          persistAcrossSessions: false,
-        })),
-      );
-    }
-    return;
-  }
+  async unregister(patterns) {
+    if (patterns.length === 0) return;
+    await browser.scripting.unregisterContentScripts({
+      ids: patterns.map((pattern) => `${ID_PREFIX}${pattern}`),
+    });
+  },
 
-  for (const handle of sessionHandles) {
-    handle.unregister();
-  }
-  sessionHandles.length = 0;
-  for (const pattern of patterns) {
-    // MV2-only API: browser.contentScripts.register
-    sessionHandles.push(
-      await (browser as any).contentScripts.register({
+  async inject(tabId) {
+    await browser.scripting.executeScript({ target: { tabId }, files: [CONTENT_SCRIPT] });
+  },
+};
+
+/** Firefox MV2's registration APIs, which WXT's MV3 types leave out. */
+interface Mv2Browser {
+  contentScripts: {
+    register(options: {
+      matches: string[];
+      js: { file: string }[];
+      runAt: "document_idle";
+    }): Promise<{ unregister(): Promise<void> }>;
+  };
+  tabs: { executeScript(tabId: number, details: { file: string }): Promise<unknown[]> };
+}
+
+const mv2 = () => browser as unknown as Mv2Browser;
+
+// MV2 cannot list registrations, so they are tracked here. The MV2 background
+// page is persistent, so this lives exactly as long as they do.
+const mv2Handles = new Map<string, { unregister(): Promise<void> }>();
+
+const contentScriptsRegistry: ScriptRegistry = {
+  async registered() {
+    return [...mv2Handles.keys()];
+  },
+
+  async register(patterns) {
+    for (const pattern of patterns) {
+      const handle = await mv2().contentScripts.register({
         matches: [pattern],
         js: [{ file: CONTENT_SCRIPT }],
         runAt: "document_idle",
-      }),
-    );
-  }
-}
+      });
+      mv2Handles.set(pattern, handle);
+    }
+  },
 
-/**
- * Run the content script in a tab that is already open. A fresh grant does not
- * retroactively inject anything, and reloading would cost the user their page
- * state, so the script is injected directly instead.
- */
-export async function injectContentScript(tabId: number): Promise<void> {
-  if (browser.scripting?.executeScript) {
-    await browser.scripting.executeScript({
-      target: { tabId },
-      files: [CONTENT_SCRIPT],
-    });
-    return;
-  }
-  // MV2-only API: browser.tabs.executeScript
-  await (browser as any).tabs.executeScript(tabId, { file: CONTENT_SCRIPT });
-}
+  async unregister(patterns) {
+    for (const pattern of patterns) {
+      await mv2Handles.get(pattern)?.unregister();
+      mv2Handles.delete(pattern);
+    }
+  },
+
+  async inject(tabId) {
+    await mv2().tabs.executeScript(tabId, { file: CONTENT_SCRIPT });
+  },
+};

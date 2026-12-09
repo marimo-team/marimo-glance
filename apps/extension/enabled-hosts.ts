@@ -1,91 +1,139 @@
 import { browser } from "wxt/browser";
-import { SUPPORTED_SITES, type Surface } from "./hosts";
+import { type BuiltInSurface, isKnownOrigin, OPT_IN_ORIGINS } from "./hosts";
+import { serialized } from "./serialized";
+import { watchLocalStorage } from "./watch-local-storage";
 
 const STORAGE_KEY = "enabledHosts";
 
-/**
- * The platforms a user can declare a self-hosted instance to be. Derived from
- * `Surface` so the content script's existing host table serves both built-in
- * surfaces and user-enabled origins with no second mapping. Gists are absent
- * because a gist surface is not something an instance can be.
- */
-export type Flavor = Extract<Surface, "github" | "gitlab">;
-
-export const FLAVORS: readonly Flavor[] = ["github", "gitlab"];
-
-export const FLAVOR_LABELS: Record<Flavor, string> = {
+/** The platforms a self-hosted instance can be, named after the surface whose host serves it. */
+export const FLAVOR_LABELS = {
   github: "GitHub",
   gitlab: "GitLab",
-};
+} satisfies Partial<Record<BuiltInSurface, string>>;
+
+export type Flavor = keyof typeof FLAVOR_LABELS;
+export const FLAVORS = Object.keys(FLAVOR_LABELS) as readonly Flavor[];
 
 type EnabledHosts = Record<string, Flavor>;
 
-/** The match pattern for an origin, used for both permissions and registration. */
+/** The match pattern for an origin, for both permissions and registration. */
 export function originPattern(origin: string): string {
   return `${origin}/*`;
 }
 
+function isFlavor(value: unknown): value is Flavor {
+  return FLAVORS.includes(value as Flavor);
+}
+
+/** Whether `value` is exactly an origin, the only shape a stored key may take. */
+function isOrigin(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    return new URL(value).origin === value;
+  } catch {
+    return false;
+  }
+}
+
+/** The stored instances, dropping any entry not in the stored shape. */
 async function readStored(): Promise<EnabledHosts> {
-  const stored = await browser.storage.local.get(STORAGE_KEY);
-  return (stored[STORAGE_KEY] as EnabledHosts | undefined) ?? {};
+  const stored: unknown = (await browser.storage.local.get(STORAGE_KEY))[STORAGE_KEY];
+  if (typeof stored !== "object" || stored === null) return {};
+  return Object.fromEntries(
+    Object.entries(stored).filter(
+      (entry): entry is [string, Flavor] => isOrigin(entry[0]) && isFlavor(entry[1]),
+    ),
+  );
+}
+
+export async function isGranted(origin: string): Promise<boolean> {
+  return browser.permissions.contains({ origins: [originPattern(origin)] });
 }
 
 /**
- * Enabled hosts whose permission is still granted, pruning any that are not.
- *
- * The permission is the trust and storage only carries the flavor, so a user who
- * revokes access in browser settings must not keep a working entry here. The
- * pruned map is written back so the two stores converge instead of drifting.
+ * Granted self-hosted and opt-in origins. An ungranted entry is kept, since its
+ * prompt may still be open; a known origin is never self-hosted, which would
+ * start two runtimes on one page.
  */
-export async function readEnabledHosts(): Promise<EnabledHosts> {
-  const stored = await readStored();
-  const { origins } = await browser.permissions.getAll();
-  const granted = new Set(origins ?? []);
+export async function enabledOrigins(): Promise<string[]> {
+  const selfHosted = Object.keys(await readStored()).filter((origin) => !isKnownOrigin(origin));
+  const candidates = [...selfHosted, ...OPT_IN_ORIGINS];
+  const grants = await Promise.all(candidates.map(isGranted));
+  return candidates.filter((_, index) => grants[index]);
+}
 
-  const live: EnabledHosts = {};
-  for (const [origin, flavor] of Object.entries(stored)) {
-    if (granted.has(originPattern(origin))) {
-      live[origin] = flavor;
-    }
-  }
-
-  if (Object.keys(live).length !== Object.keys(stored).length) {
-    await browser.storage.local.set({ [STORAGE_KEY]: live });
-  }
-  return live;
+/** Report changes to the stored instances, from any extension context. */
+export function watchEnabledHosts(onChange: () => void): () => void {
+  return watchLocalStorage((key) => key === STORAGE_KEY, onChange);
 }
 
 /**
- * The flavor stored for an origin, read without consulting the permissions API,
- * which browsers do not expose to content scripts.
- *
- * Skipping the permission check is safe here: a content script only runs on a
- * non-built-in origin because a registration created under a granted permission
- * injected it, so the grant is implied by execution.
+ * The flavor stored for an origin. Skips the permission check because content
+ * scripts cannot call the permissions API, and running there implies the grant.
  */
 export async function storedFlavor(origin: string): Promise<Flavor | null> {
   const stored = await readStored();
   return stored[origin] ?? null;
 }
 
-export async function saveEnabledHost(origin: string, flavor: Flavor): Promise<void> {
-  const stored = await readStored();
-  await browser.storage.local.set({
-    [STORAGE_KEY]: { ...stored, [origin]: flavor },
-  });
-}
+/** A change to the stored instances, sent from the popup for the background script to apply. */
+type EnabledHostChange =
+  | { type: "save-enabled-host"; origin: string; flavor: Flavor }
+  | { type: "forget-enabled-host"; origin: string };
 
-export async function forgetEnabledHost(origin: string): Promise<void> {
-  const stored = await readStored();
-  delete stored[origin];
-  await browser.storage.local.set({ [STORAGE_KEY]: stored });
+function isEnabledHostChange(message: unknown): message is EnabledHostChange {
+  if (typeof message !== "object" || message === null) return false;
+  const { type, origin, flavor } = message as Record<string, unknown>;
+  if (!isOrigin(origin)) return false;
+  if (type === "forget-enabled-host") return true;
+  return type === "save-enabled-host" && isFlavor(flavor);
 }
 
 /**
- * Whether an origin is already covered by the static content-script matches.
- * Enabling one of these would register a second overlapping content script and
- * start two runtimes on the same page.
+ * Ask the background script to apply a change. Sent rather than written here
+ * because the browser's permission prompt can close the popup between a read
+ * and its write, so the background script is the only writer.
  */
-export function isBuiltInOrigin(origin: string): boolean {
-  return new URL(origin).hostname in SUPPORTED_SITES;
+export async function sendEnabledHostChange(change: EnabledHostChange): Promise<void> {
+  try {
+    await browser.runtime.sendMessage(change);
+  } catch (error) {
+    console.error("[marimo-glance] failed to send an enabled-host change", error);
+  }
+}
+
+/** Apply the popup's changes, in the order they were sent. */
+export function applyEnabledHostChanges(): void {
+  browser.runtime.onMessage.addListener((message: unknown) => {
+    if (!isEnabledHostChange(message)) return undefined;
+    const write =
+      message.type === "save-enabled-host"
+        ? saveEnabledHost(message.origin, message.flavor)
+        : forgetEnabledHostsFor([originPattern(message.origin)]);
+    return write.catch((error: unknown) => {
+      console.error("[marimo-glance] failed to apply an enabled-host change", error);
+    });
+  });
+}
+
+// Serialized because each write reads the stored map first.
+const updateStored = serialized(
+  async (change: (hosts: EnabledHosts) => EnabledHosts | "unchanged") => {
+    const next = change(await readStored());
+    if (next !== "unchanged") await browser.storage.local.set({ [STORAGE_KEY]: next });
+  },
+);
+
+function saveEnabledHost(origin: string, flavor: Flavor): Promise<void> {
+  return updateStored((hosts) => ({ ...hosts, [origin]: flavor }));
+}
+
+/** Forget the instances behind these match patterns, e.g. ones whose permission was revoked. */
+export function forgetEnabledHostsFor(patterns: string[]): Promise<void> {
+  return updateStored((hosts) => {
+    const kept = Object.entries(hosts).filter(
+      ([origin]) => !patterns.includes(originPattern(origin)),
+    );
+    return kept.length === Object.keys(hosts).length ? "unchanged" : Object.fromEntries(kept);
+  });
 }
