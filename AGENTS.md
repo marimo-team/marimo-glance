@@ -95,7 +95,7 @@ Jupyter `.ipynb` notebooks (github.com blobs in public repos, GitHub-backed Cola
 ```typescript
 interface NotebookLink {
   sourceUrl(url: URL): string | null; // URL molab imports, or null; runs every tick, keep it cheap
-  canImport?(sourceUrl: string): Promise<boolean>; // optional: can molab really fetch it? checked once per notebook
+  canImport?(sourceUrl: string): Promise<boolean>; // optional: can molab really fetch it? checked once per notebook; reject when unsure, and it is retried
 }
 ```
 
@@ -112,7 +112,7 @@ interface NotebookLink {
 - **Opt-in** (`OPT_IN_SITES`: colab.research.google.com): known sites the user enables from the popup. They stay out of the install-time permissions because a new static host permission makes Chrome disable the extension on update until the user re-approves. The permission grant alone records the choice.
 - **Self-hosted**: any other origin the user enables as a GitHub or GitLab instance. `storage.local` maps the origin to its platform (`enabled-hosts.ts`).
 
-Opt-in and self-hosted origins are requested through `optional_host_permissions` and get the content script via `registrations.ts`, which the background script keeps a function of the granted permissions and the stored instances: it re-syncs whenever it starts (including the extension being turned off and on), at browser startup, on install or update, on every permission grant or removal, and whenever `enabledHosts` changes, and injects into open tabs of newly registered origins. The popup only requests the permission and sends the platform to the background script, the only writer of `enabledHosts`, because the browser's permission prompt can close the popup before its own write lands. It does both before any `await`, since Firefox only honours a permission request made directly in the click handler. `activeTab` lets the popup read the current tab's URL before the site is enabled.
+Opt-in and self-hosted origins are requested through `optional_host_permissions` and get the content script via `registrations.ts`, which the background script keeps a function of the granted permissions and the stored instances: it re-syncs whenever it starts (including the extension being turned off and on), at browser startup, on install or update, on every permission grant or removal, and whenever `enabledHosts` changes, and injects into open tabs of newly registered origins. A revoked origin is also announced to open tabs (`revocations.ts`), because the browser keeps running a script already injected; its content script then stops its controllers. The popup only requests the permission and sends the platform to the background script, the only writer of `enabledHosts`, because the browser's permission prompt can close the popup before its own write lands. It does both before any `await`, since Firefox only honours a permission request made directly in the click handler. `activeTab` lets the popup read the current tab's URL before the site is enabled.
 
 ## Commands
 
