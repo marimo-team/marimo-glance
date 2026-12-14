@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createRuntime } from "../dist/index.js";
-import { installDom, makeHost, seedCodePage } from "./dom.mjs";
+import { installDom, makeHost, NOTEBOOK_SOURCE, seedCodePage } from "./dom.mjs";
 
 function iframes() {
   return globalThis.document.querySelectorAll("iframe");
@@ -178,15 +178,12 @@ test("stop() removes the switcher and the notebook", async () => {
 test("an in-flight sync after stop() does not inject", async () => {
   installDom();
   seedCodePage();
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
   const runtime = createRuntime(
     makeHost({
       getSource: async () => {
         await gate;
-        return "import marimo\n\napp = marimo.App()\n";
+        return NOTEBOOK_SOURCE;
       },
     }),
   );
@@ -209,7 +206,7 @@ test("overlapping syncs across a navigation inject once without a reboot", async
     makeHost({
       getSource: async () => {
         calls += 1;
-        return "import marimo\n\napp = marimo.App()\n";
+        return NOTEBOOK_SOURCE;
       },
     }),
   );
@@ -226,20 +223,19 @@ test("overlapping syncs across a navigation inject once without a reboot", async
   runtime.stop();
 });
 
-test("a same-page tick during the fetch still injects", async () => {
+test("same-page ticks during the fetch are skipped, and it injects once", async () => {
   installDom();
   seedCodePage();
   globalThis.sessionStorage.setItem("mv-view", "notebook");
 
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
+  const { promise: gate, resolve: release } = Promise.withResolvers();
+  let calls = 0;
   const runtime = createRuntime(
     makeHost({
       getSource: async () => {
+        calls += 1;
         await gate;
-        return "import marimo\n\napp = marimo.App()\n";
+        return NOTEBOOK_SOURCE;
       },
     }),
   );
@@ -250,6 +246,89 @@ test("a same-page tick during the fetch still injects", async () => {
   await Promise.all([first, second]);
 
   assert.equal(iframes().length, 1, "the overlap does not strand the page unhandled");
+  assert.equal(calls, 1, "a busy page does not restart the fetch on every tick");
+  runtime.stop();
+});
+
+test("a fetch from before leaving and returning cannot void the fresh one", async () => {
+  const dom = installDom("https://github.com/o/r/blob/main/a.py");
+  seedCodePage();
+  globalThis.sessionStorage.setItem("mv-view", "notebook");
+
+  const fetches = [];
+  const runtime = createRuntime(
+    makeHost({ getSource: () => new Promise((resolve) => fetches.push(resolve)) }),
+  );
+
+  const stale = runtime.syncNow();
+  dom.reconfigure({ url: "https://github.com/o/r" });
+  await runtime.syncNow(); // leaving the notebook resets the runtime
+  dom.reconfigure({ url: "https://github.com/o/r/blob/main/a.py" });
+  const fresh = runtime.syncNow();
+  fetches[0](null); // the stale fetch fails
+  fetches[1](NOTEBOOK_SOURCE);
+  await Promise.all([stale, fresh]);
+
+  assert.equal(iframes().length, 1, "the fresh fetch still mounts the notebook");
+  runtime.stop();
+});
+
+test("a navigation during the fetch that the observer never reports is still handled", async () => {
+  const dom = installDom("https://github.com/o/r/blob/main/a.py");
+  seedCodePage();
+  globalThis.sessionStorage.setItem("mv-view", "notebook");
+
+  const { promise: gate, resolve: release } = Promise.withResolvers();
+  const fetched = [];
+  const runtime = createRuntime(
+    makeHost({
+      getSource: async (url) => {
+        fetched.push(url.pathname);
+        if (fetched.length === 1) await gate;
+        return NOTEBOOK_SOURCE;
+      },
+    }),
+  );
+
+  const pending = runtime.syncNow();
+  dom.window.history.pushState({}, "", "/o/r/blob/main/b.py");
+  release();
+  await pending;
+
+  assert.deepEqual(fetched, ["/o/r/blob/main/a.py", "/o/r/blob/main/b.py"]);
+  assert.equal(iframes().length, 1, "the page now shown is rendered");
+  runtime.stop();
+});
+
+test("a file swapped in at the same URL during the fetch gets its own source", async () => {
+  installDom("https://gist.github.com/o/abc.py");
+  const { code: first } = seedCodePage();
+  globalThis.sessionStorage.setItem("mv-view", "notebook");
+
+  const { promise: gate, resolve: release } = Promise.withResolvers();
+  const fetchedFor = [];
+  const runtime = createRuntime(
+    makeHost({
+      getSource: async () => {
+        const anchor = globalThis.document.querySelector("#code");
+        fetchedFor.push(anchor.textContent);
+        if (fetchedFor.length === 1) await gate;
+        return NOTEBOOK_SOURCE;
+      },
+    }),
+  );
+
+  const pending = runtime.syncNow();
+  first.remove();
+  const { code: second } = seedCodePage();
+  second.textContent = "file B";
+  await runtime.syncNow(); // the observer tick for the swap, while A's fetch is held
+  release();
+  await pending;
+
+  assert.deepEqual(fetchedFor, ["original source", "file B"]);
+  assert.equal(second.style.display, "none", "the notebook replaces file B's code");
+  assert.equal(iframes().length, 1);
   runtime.stop();
 });
 
@@ -261,7 +340,7 @@ test("a transient fetch failure is retried on a later tick", async () => {
   let call = 0;
   const runtime = createRuntime(
     makeHost({
-      getSource: async () => (call++ === 0 ? null : "import marimo\n\napp = marimo.App()\n"),
+      getSource: async () => (call++ === 0 ? null : NOTEBOOK_SOURCE),
     }),
   );
 
